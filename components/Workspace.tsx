@@ -3,7 +3,7 @@ import { useMemo, useState, type DragEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { BRANDS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
 import { downloadLeadsCsv, displayCompany, fmtDate, formatMemberName, initials, isAttendedLead, isPendingFollowup, isOverdue, normalizeStageValue, normalizeStatusValue, stageColor, today } from '@/lib/format';
-import { isValidContactNo, cleanPhoneForWhatsApp } from '@/lib/metaHelper';
+import { isValidContactNo } from '@/lib/metaHelper';
 import type { Lead, Profile } from '@/lib/types';
 import LeadEditor from './LeadEditor';
 import ImportModal from './ImportModal';
@@ -375,14 +375,16 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
             ✕ Reset
           </button>
         )}
-        <button
-          className="btn"
-          style={attendedOnly ? { background: '#0F172A', color: '#FFFFFF', fontWeight: 700 } : {}}
-          onClick={() => downloadLeadsCsv(filtered, people.length ? people : [me], `${owner === 'all' ? 'leads' : nameOf(owner).toLowerCase().replace(/\s+/g, '-')}-${attendedOnly ? 'attended-' : ''}${today()}.csv`)}
-          title={attendedOnly ? `Download only the ${filtered.length} attended leads as CSV` : 'Export all filtered leads as CSV'}
-        >
-          {attendedOnly ? `Download Attended (${filtered.length})` : 'Export CSV'}
-        </button>
+        {isAdmin && (
+          <button
+            className="btn"
+            style={attendedOnly ? { background: '#0F172A', color: '#FFFFFF', fontWeight: 700 } : {}}
+            onClick={() => downloadLeadsCsv(filtered, people.length ? people : [me], `${owner === 'all' ? 'leads' : nameOf(owner).toLowerCase().replace(/\s+/g, '-')}-${attendedOnly ? 'attended-' : ''}${today()}.csv`)}
+            title={attendedOnly ? `Download only the ${filtered.length} attended leads as CSV` : 'Export all filtered leads as CSV'}
+          >
+            {attendedOnly ? `Download Attended (${filtered.length})` : 'Export CSV'}
+          </button>
+        )}
         {isAdmin && <button className="btn" onClick={() => setImportOpen(true)}>📥 Import Excel / CSV</button>}
         {isAdmin && (
           <button
@@ -542,39 +544,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     <td>{l.first_name || '—'}</td>
                     <td>{l.last_name || '—'}</td>
                     <td>{l.designation ? <span className="role-tag" style={{ background: '#F1F5F9', color: '#334155', fontSize: 11, padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>{l.designation}</span> : '—'}</td>
-                    <td>
-                      {l.contact_no && isValidContactNo(l.contact_no) ? (
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
-                          <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>
-                            {l.contact_no}
-                          </a>
-                          {cleanPhoneForWhatsApp(l.contact_no) && (
-                            <a
-                              href={`https://wa.me/${cleanPhoneForWhatsApp(l.contact_no)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={e => e.stopPropagation()}
-                              title={`Chat on WhatsApp`}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                width: 22,
-                                height: 22,
-                                borderRadius: 6,
-                                background: '#25D366',
-                                color: '#FFFFFF',
-                                textDecoration: 'none',
-                                fontSize: 12,
-                                flexShrink: 0
-                              }}
-                            >
-                              💬
-                            </a>
-                          )}
-                        </div>
-                      ) : '—'}
-                    </td>
+                    <td>{l.contact_no && isValidContactNo(l.contact_no) ? <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>{l.contact_no}</a> : '—'}</td>
                     <td>{l.email}</td>
                     <td><strong>{displayCompany(l)}</strong></td>
                     <td><strong>{l.brand}</strong></td>
@@ -814,39 +784,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
               </div>
               <div className="gc-body">
                 {l.designation && <div className="gc-row"><span className="gc-label">Role:</span> <span>{l.designation}</span></div>}
-                {l.contact_no && isValidContactNo(l.contact_no) && (
-                  <div className="gc-row" style={{ alignItems: 'center' }}>
-                    <span className="gc-label">Contact:</span>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>
-                        {l.contact_no}
-                      </a>
-                      {cleanPhoneForWhatsApp(l.contact_no) && (
-                        <a
-                          href={`https://wa.me/${cleanPhoneForWhatsApp(l.contact_no)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={e => e.stopPropagation()}
-                          title="Chat on WhatsApp"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            width: 20,
-                            height: 20,
-                            borderRadius: 6,
-                            background: '#25D366',
-                            color: '#FFFFFF',
-                            textDecoration: 'none',
-                            fontSize: 11
-                          }}
-                        >
-                          💬
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                )}
+                {l.contact_no && isValidContactNo(l.contact_no) && <div className="gc-row"><span className="gc-label">Contact:</span> <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none' }}>{l.contact_no}</a></div>}
                 <div className="gc-row"><span className="gc-label">Stage:</span> <StagePill stage={l.lead_stage} /></div>
                 <div className="gc-row"><span className="gc-label">Ownership:</span> <span className="owner"><span className="avatar">{initials(nameOf(l.owner_id))}</span>{nameOf(l.owner_id)}</span></div>
                 <div className="gc-row"><span className="gc-label">Lead Date:</span> <span>{fmtDate(l.lead_date)}</span></div>
