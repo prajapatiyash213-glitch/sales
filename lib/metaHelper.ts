@@ -32,6 +32,22 @@ export function isValidContactNo(val: string): boolean {
   return true;
 }
 
+export function normalizePhoneForDedupe(val: any): string {
+  if (!val) return '';
+  const digits = String(val).replace(/\D/g, '');
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits.length >= 7 ? digits : '';
+}
+
+export function cleanPhoneForWhatsApp(val: any): string {
+  if (!val) return '';
+  let digits = String(val).replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return '91' + digits;
+  if (digits.length === 11 && digits.startsWith('0')) return '91' + digits.slice(1);
+  return digits;
+}
+
 export function isValidName(val: string): boolean {
   if (!val) return false;
   const s = String(val).trim();

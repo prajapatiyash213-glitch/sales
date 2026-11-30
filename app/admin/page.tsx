@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requireProfile } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import AppHeader from '@/components/AppHeader';
 import AdminShell from '@/components/AdminShell';
 import type { Profile } from '@/lib/types';
@@ -17,8 +18,17 @@ export default async function AdminPage() {
   const me = await requireProfile();
   if (me.role !== 'admin') redirect('/sales');
 
-  const { data } = await createClient().from('profiles').select('*').order('full_name');
-  const people = (data as Profile[]) ?? [me];
+  const admin = createAdminClient();
+  const [{ data: profilesData }, usersResult] = await Promise.all([
+    createClient().from('profiles').select('*').order('full_name'),
+    admin.auth.admin.listUsers({ perPage: 100 }).catch(() => ({ data: { users: [] } }))
+  ]);
+
+  const metaMap = new Map((usersResult?.data?.users || []).map(u => [u.id, u.user_metadata || {}]));
+  const people: Profile[] = ((profilesData as Profile[]) ?? [me]).map(p => ({
+    ...p,
+    allowed_member_ids: (metaMap.get(p.id)?.allowed_member_ids as string[]) || []
+  }));
 
   return (
     <>

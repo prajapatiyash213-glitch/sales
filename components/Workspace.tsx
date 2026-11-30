@@ -3,7 +3,7 @@ import { useMemo, useState, type DragEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { BRANDS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
 import { downloadLeadsCsv, displayCompany, fmtDate, formatMemberName, initials, isAttendedLead, isPendingFollowup, isOverdue, normalizeStageValue, normalizeStatusValue, stageColor, today } from '@/lib/format';
-import { isValidContactNo } from '@/lib/metaHelper';
+import { isValidContactNo, cleanPhoneForWhatsApp } from '@/lib/metaHelper';
 import type { Lead, Profile } from '@/lib/types';
 import LeadEditor from './LeadEditor';
 import ImportModal from './ImportModal';
@@ -182,13 +182,19 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
     setAttendedOnly(false);
   };
 
-  // Leads scoped by owner filter (Sales members see their own leads; Admins see all or filtered owner)
+  // Leads scoped by owner filter:
+  // - Admins see all leads or filter by owner
+  // - Sales members see their own leads + any leads of allowed_member_ids (configured by Admin)
   const scoped = useMemo(() => {
-    if (!isAdmin) {
-      return leads.filter(l => l.owner_id === me.id);
+    if (isAdmin) {
+      return leads.filter(l => owner === 'all' || l.owner_id === owner);
     }
-    return leads.filter(l => owner === 'all' || l.owner_id === owner);
-  }, [leads, owner, isAdmin, me.id]);
+    const myAllowed = new Set([me.id, ...(me.allowed_member_ids || [])]);
+    if (owner === 'all') {
+      return leads.filter(l => myAllowed.has(l.owner_id));
+    }
+    return leads.filter(l => myAllowed.has(l.owner_id) && l.owner_id === owner);
+  }, [leads, owner, isAdmin, me.id, me.allowed_member_ids]);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -230,7 +236,11 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
 
   const openLead = (lead: Lead | null) => setEditor({ open: true, lead });
 
-  const title = isAdmin ? (owner === 'all' ? 'Whole team pipeline' : `${nameOf(owner)}\u2019s pipeline`) : 'My pipeline';
+  const title = isAdmin
+    ? (owner === 'all' ? 'Whole team pipeline' : `${nameOf(owner)}\u2019s pipeline`)
+    : (me.allowed_member_ids && me.allowed_member_ids.length > 0
+        ? (owner === 'all' ? 'Shared team pipeline' : (owner === me.id ? 'My pipeline' : `${nameOf(owner)}\u2019s pipeline`))
+        : 'My pipeline');
 
   return (
     <>
@@ -313,10 +323,15 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           <option value="all">All designations ({designations.length})</option>
           {designations.map(d => <option key={d} value={d}>{d}</option>)}
         </select>
-        {isAdmin && (
+        {(isAdmin || (me.allowed_member_ids && me.allowed_member_ids.length > 0)) && (
           <select value={owner} onChange={e => setOwner(e.target.value)} aria-label="Filter by owner">
-            <option value="all">All members</option>
-            {members.map(m => <option key={m.id} value={m.id}>{nameOf(m.id)}</option>)}
+            <option value="all">{isAdmin ? 'All members' : 'All accessible leads'}</option>
+            {!isAdmin && <option value={me.id}>My leads only</option>}
+            {isAdmin ? (
+              members.map(m => <option key={m.id} value={m.id}>{nameOf(m.id)}</option>)
+            ) : (
+              (me.allowed_member_ids || []).map(id => <option key={id} value={id}>{nameOf(id)}&apos;s leads</option>)
+            )}
           </select>
         )}
         <select value={brandFilter} onChange={e => setBrandFilter(e.target.value)} aria-label="Filter by brand">
@@ -527,7 +542,39 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     <td>{l.first_name || '—'}</td>
                     <td>{l.last_name || '—'}</td>
                     <td>{l.designation ? <span className="role-tag" style={{ background: '#F1F5F9', color: '#334155', fontSize: 11, padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>{l.designation}</span> : '—'}</td>
-                    <td>{l.contact_no && isValidContactNo(l.contact_no) ? <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>{l.contact_no}</a> : '—'}</td>
+                    <td>
+                      {l.contact_no && isValidContactNo(l.contact_no) ? (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
+                          <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>
+                            {l.contact_no}
+                          </a>
+                          {cleanPhoneForWhatsApp(l.contact_no) && (
+                            <a
+                              href={`https://wa.me/${cleanPhoneForWhatsApp(l.contact_no)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={e => e.stopPropagation()}
+                              title={`Chat on WhatsApp`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                width: 22,
+                                height: 22,
+                                borderRadius: 6,
+                                background: '#25D366',
+                                color: '#FFFFFF',
+                                textDecoration: 'none',
+                                fontSize: 12,
+                                flexShrink: 0
+                              }}
+                            >
+                              💬
+                            </a>
+                          )}
+                        </div>
+                      ) : '—'}
+                    </td>
                     <td>{l.email}</td>
                     <td><strong>{displayCompany(l)}</strong></td>
                     <td><strong>{l.brand}</strong></td>
@@ -767,7 +814,39 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
               </div>
               <div className="gc-body">
                 {l.designation && <div className="gc-row"><span className="gc-label">Role:</span> <span>{l.designation}</span></div>}
-                {l.contact_no && isValidContactNo(l.contact_no) && <div className="gc-row"><span className="gc-label">Contact:</span> <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none' }}>{l.contact_no}</a></div>}
+                {l.contact_no && isValidContactNo(l.contact_no) && (
+                  <div className="gc-row" style={{ alignItems: 'center' }}>
+                    <span className="gc-label">Contact:</span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>
+                        {l.contact_no}
+                      </a>
+                      {cleanPhoneForWhatsApp(l.contact_no) && (
+                        <a
+                          href={`https://wa.me/${cleanPhoneForWhatsApp(l.contact_no)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={e => e.stopPropagation()}
+                          title="Chat on WhatsApp"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: 20,
+                            height: 20,
+                            borderRadius: 6,
+                            background: '#25D366',
+                            color: '#FFFFFF',
+                            textDecoration: 'none',
+                            fontSize: 11
+                          }}
+                        >
+                          💬
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
                 <div className="gc-row"><span className="gc-label">Stage:</span> <StagePill stage={l.lead_stage} /></div>
                 <div className="gc-row"><span className="gc-label">Ownership:</span> <span className="owner"><span className="avatar">{initials(nameOf(l.owner_id))}</span>{nameOf(l.owner_id)}</span></div>
                 <div className="gc-row"><span className="gc-label">Lead Date:</span> <span>{fmtDate(l.lead_date)}</span></div>

@@ -26,5 +26,8 @@ export async function requireProfile(): Promise<Profile> {
     }
     redirect('/login?error=inactive');
   }
-  return profile as Profile;
+  return {
+    ...profile,
+    allowed_member_ids: (user.user_metadata?.allowed_member_ids as string[]) || []
+  } as Profile;
 }

@@ -1,10 +1,10 @@
 'use client';
-import { useState, useRef, useEffect, type ChangeEvent } from 'react';
+import { useState, useRef, useEffect, useMemo, type ChangeEvent } from 'react';
 import * as XLSX from 'xlsx';
 import { createClient } from '@/lib/supabase/client';
 import type { Profile, Lead } from '@/lib/types';
 import { useToast } from './Toast';
-import { parseLeadRow, extractFromRow, encodeLeadComments, enrichLeadRecord, EMAIL_REGEX, sanitizeAndExtractEmail, isValidContactNo } from '@/lib/metaHelper';
+import { parseLeadRow, extractFromRow, encodeLeadComments, enrichLeadRecord, EMAIL_REGEX, sanitizeAndExtractEmail, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
 
 interface Props {
   open: boolean;
@@ -233,6 +233,80 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
     toast.show('Uploaded file removed successfully.');
   }
 
+  // Lookup maps for existing CRM leads by email and phone
+  const existingEmailMap = useMemo(() => {
+    const map = new Map<string, Lead>();
+    (leads || []).forEach(l => {
+      const em = (l.email || '').trim().toLowerCase();
+      if (em) map.set(em, l);
+    });
+    return map;
+  }, [leads]);
+
+  const existingPhoneMap = useMemo(() => {
+    const map = new Map<string, Lead>();
+    (leads || []).forEach(l => {
+      const ph = normalizePhoneForDedupe(l.contact_no);
+      if (ph) map.set(ph, l);
+    });
+    return map;
+  }, [leads]);
+
+  function checkDuplicate(item: ParsedLead, idx: number, all: ParsedLead[]) {
+    const em = (item.email || '').trim().toLowerCase();
+    const ph = normalizePhoneForDedupe(item.contact_no);
+
+    // 1. Check existing CRM leads by Email
+    if (em && existingEmailMap.has(em)) {
+      const hit = existingEmailMap.get(em)!;
+      const owner = people.find(p => p.id === hit.owner_id);
+      const ownerName = owner ? (owner.full_name || owner.email) : 'Team Member';
+      return {
+        isDup: true,
+        type: 'email',
+        badge: `⚠️ Dup Email (${ownerName})`,
+        reason: `Email already exists in CRM (Assigned to ${ownerName}, Stage: ${hit.lead_stage || 'Discovery'})`
+      };
+    }
+
+    // 2. Check existing CRM leads by Phone Number
+    if (ph && existingPhoneMap.has(ph)) {
+      const hit = existingPhoneMap.get(ph)!;
+      const owner = people.find(p => p.id === hit.owner_id);
+      const ownerName = owner ? (owner.full_name || owner.email) : 'Team Member';
+      return {
+        isDup: true,
+        type: 'phone',
+        badge: `⚠️ Dup Phone (${ownerName})`,
+        reason: `Phone number already exists in CRM (Assigned to ${ownerName}, Company: ${hit.company || '—'})`
+      };
+    }
+
+    // 3. Check duplicate within the uploaded sheet itself
+    for (let i = 0; i < idx; i++) {
+      const prev = all[i];
+      if (em && (prev.email || '').trim().toLowerCase() === em) {
+        return {
+          isDup: true,
+          type: 'sheet',
+          badge: `⚠️ Dup in Sheet (#${i + 1})`,
+          reason: `Repeated email within this file (Matches Row #${i + 1})`
+        };
+      }
+      const prevPh = normalizePhoneForDedupe(prev.contact_no);
+      if (ph && prevPh && prevPh === ph) {
+        return {
+          isDup: true,
+          type: 'sheet',
+          badge: `⚠️ Dup Phone (#${i + 1})`,
+          reason: `Repeated phone within this file (Matches Row #${i + 1})`
+        };
+      }
+    }
+
+    return { isDup: false, type: null, badge: '✨ New Lead', reason: '' };
+  }
+
   async function handleImport() {
     if (!parsed.length) return;
     setBusy(true);
@@ -241,7 +315,6 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
     try {
       const supabase = createClient();
 
-      // Read metadata cache for client-persisted fields (phone, designation, etc.)
       let metaCache: Record<string, any> = {};
       if (typeof window !== 'undefined') {
         try {
@@ -250,37 +323,17 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
         } catch {}
       }
 
-      // Deduplicate within the uploaded file itself (latest occurrence in sheet takes precedence)
-      const dedupedMap = new Map<string, ParsedLead>();
-      parsed.forEach(l => {
-        const key = l.email.toLowerCase();
-        dedupedMap.set(key, l);
-      });
-      const uniqueParsed = Array.from(dedupedMap.values());
-
-      // Query all existing leads with these emails
-      const uniqueEmails = Array.from(new Set(uniqueParsed.map(l => l.email.toLowerCase())));
-      const existingMap = new Map<string, any>();
-      for (let i = 0; i < uniqueEmails.length; i += 100) {
-        const chunk = uniqueEmails.slice(i, i + 100);
-        const { data } = await supabase.from('leads').select('*').in('email', chunk);
-        ((data as any[]) || []).forEach((row: any) => existingMap.set(row.email.toLowerCase(), enrichLeadRecord(row, metaCache)));
-      }
-
       const toInsert: ParsedLead[] = [];
       let skippedCount = 0;
 
-      for (const l of uniqueParsed) {
-        const emailKey = l.email.toLowerCase();
-        const existing = existingMap.get(emailKey) || (leads && leads.find(el => el.email?.trim().toLowerCase() === emailKey));
-
-        if (existing) {
-          // STRICT RULE: Existing data must NOT change under any circumstances ("existing data as it is not change in exists data")
+      for (let i = 0; i < parsed.length; i++) {
+        const l = parsed[i];
+        const dupInfo = checkDuplicate(l, i, parsed);
+        if (dupInfo.isDup) {
           skippedCount++;
           continue;
         }
 
-        // Brand new lead: Apply chosen owner and brand (if specified), or keep detected from file
         const finalOwnerId = selectedOwnerId !== 'auto' ? selectedOwnerId : (l.owner_id || me.id);
         const finalOwner = people.find(p => p.id === finalOwnerId) || me;
         const finalBrand = selectedBrand !== 'auto' ? selectedBrand : (l.brand || BRANDS[0]);
@@ -406,8 +459,9 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
     }
   }
 
-  const existingEmailSet = new Set((leads || []).map(l => (l.email || '').trim().toLowerCase()));
-  const newLeadsCount = parsed.filter(l => !existingEmailSet.has(l.email.trim().toLowerCase())).length;
+  const dupCheckResults = parsed.map((item, idx) => checkDuplicate(item, idx, parsed));
+  const newLeadsCount = dupCheckResults.filter(r => !r.isDup).length;
+  const duplicateLeadsCount = parsed.length - newLeadsCount;
 
   const isStaged = !!file;
   const currentDisplayFile = file
@@ -586,10 +640,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
           </div>
 
           {parsed.length > 0 && (() => {
-            const existingEmailSet = new Set((leads || []).map(l => (l.email || '').trim().toLowerCase()));
             const detectedCompanies = Array.from(new Set(parsed.map(p => p.company?.trim()).filter(Boolean) as string[]));
-            const existingInPreviewCount = parsed.filter(l => existingEmailSet.has(l.email.trim().toLowerCase())).length;
-            const newInPreviewCount = parsed.length - existingInPreviewCount;
             const selectedOwner = people.find(p => p.id === selectedOwnerId);
 
             return (
@@ -624,7 +675,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                         border: '1px solid #A7F3D0'
                       }}
                     >
-                      🛡️ Existing CRM Data: 100% Protected (No Changes)
+                      🛡️ Existing CRM Data: 100% Protected (No Overwrites)
                     </span>
                   </div>
 
@@ -687,7 +738,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                   <div style={{ marginTop: 10, fontSize: 11, color: '#64748B', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span>ℹ️</span>
                     <span>
-                      Existing CRM records will remain completely untouched. The selected Owner &amp; Brand apply strictly to <strong>new incoming leads</strong>.
+                      Existing CRM records and duplicate contacts will remain completely untouched. Selected Owner &amp; Brand apply strictly to <strong>new incoming leads</strong>.
                     </span>
                   </div>
                 </div>
@@ -698,12 +749,12 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                     Preview ({parsed.length} leads in file)
                   </h3>
                   <div style={{ display: 'flex', gap: 8, fontSize: 12 }}>
-                    <span style={{ background: '#DCFCE7', color: '#166534', padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>
-                      ✨ {newInPreviewCount} New
+                    <span style={{ background: '#DCFCE7', color: '#166534', border: '1px solid #86EFAC', padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>
+                      ✨ {newLeadsCount} New (Ready to import)
                     </span>
-                    {existingInPreviewCount > 0 && (
-                      <span style={{ background: '#F1F5F9', color: '#475569', padding: '3px 10px', borderRadius: 999, fontWeight: 600 }}>
-                        🔒 {existingInPreviewCount} Existing (Kept as-is)
+                    {duplicateLeadsCount > 0 && (
+                      <span style={{ background: '#FEE2E2', color: '#991B1B', border: '1px solid #FECACA', padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>
+                        ⚠️ {duplicateLeadsCount} Duplicates (Will be skipped)
                       </span>
                     )}
                   </div>
@@ -714,7 +765,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                   <table>
                     <thead>
                       <tr>
-                        <th>Status</th>
+                        <th>Status / Check</th>
                         <th>Name</th>
                         <th>Designation</th>
                         <th>Contact No</th>
@@ -728,24 +779,36 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                     <tbody>
                       {parsed.map((item, idx) => {
                         const fullName = [item.first_name, item.last_name].filter(Boolean).join(' ');
-                        const isExisting = existingEmailSet.has(item.email.trim().toLowerCase());
-                        const displayBrand = isExisting
+                        const dup = dupCheckResults[idx] || { isDup: false, badge: '✨ New Lead', reason: '' };
+                        const displayBrand = dup.isDup
                           ? item.brand
                           : (selectedBrand !== 'auto' ? selectedBrand : item.brand);
-                        const displayOwnerName = isExisting
+                        const displayOwnerName = dup.isDup
                           ? item.owner_name
                           : (selectedOwnerId !== 'auto' && selectedOwner ? (selectedOwner.full_name || selectedOwner.email) : item.owner_name);
 
                         return (
-                          <tr key={idx} style={{ opacity: isExisting ? 0.75 : 1 }}>
+                          <tr key={idx} style={{ opacity: dup.isDup ? 0.75 : 1, background: dup.isDup ? '#FFFBFB' : '#FFFFFF' }}>
                             <td>
-                              {isExisting ? (
-                                <span style={{ background: '#F1F5F9', color: '#475569', padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700 }}>
-                                  🔒 Existing
+                              {dup.isDup ? (
+                                <span
+                                  title={dup.reason}
+                                  style={{
+                                    background: dup.type === 'phone' ? '#FFEDD5' : '#FEE2E2',
+                                    color: dup.type === 'phone' ? '#9A3412' : '#991B1B',
+                                    border: dup.type === 'phone' ? '1px solid #FED7AA' : '1px solid #FECACA',
+                                    padding: '2px 8px',
+                                    borderRadius: 6,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    cursor: 'help'
+                                  }}
+                                >
+                                  {dup.badge}
                                 </span>
                               ) : (
-                                <span style={{ background: '#DCFCE7', color: '#166534', padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700 }}>
-                                  ✨ New
+                                <span style={{ background: '#DCFCE7', color: '#166534', border: '1px solid #86EFAC', padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700 }}>
+                                  ✨ New Lead
                                 </span>
                               )}
                             </td>
@@ -774,8 +837,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
 
         <div className="dr-foot">
           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="btn primary" onClick={handleImport} disabled={!parsed.length || busy}>
-            {busy ? 'Importing…' : (newLeadsCount > 0 ? `Import ${newLeadsCount} New Leads` : (parsed.length > 0 ? 'All Leads Already Exist (Kept as-is)' : 'Import Leads'))}
+          <button className="btn primary" onClick={handleImport} disabled={!parsed.length || busy || newLeadsCount === 0}>
+            {busy ? 'Importing…' : (newLeadsCount > 0 ? `Import ${newLeadsCount} New Leads (${duplicateLeadsCount} Duplicates Skipped)` : (parsed.length > 0 ? 'All Leads Are Duplicates (0 To Import)' : 'Import Leads'))}
           </button>
         </div>
       </div>

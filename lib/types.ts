@@ -7,6 +7,7 @@ export interface Profile {
   role: Role;
   active: boolean;
   created_at?: string;
+  allowed_member_ids?: string[];
 }
 
 export interface Lead {

@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/client';
 import { BRANDS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
 import { describeActivity, fmtDateTime, formatMemberName, normalizeStageValue, normalizeStatusValue, today } from '@/lib/format';
 import type { Activity, Lead, Profile } from '@/lib/types';
-import { encodeLeadComments, decodeLeadComments, parseFlexibleDate, sanitizeAndExtractEmail, isValidContactNo } from '@/lib/metaHelper';
+import { encodeLeadComments, decodeLeadComments, parseFlexibleDate, sanitizeAndExtractEmail, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
 
 type Form = {
   first_name: string; last_name: string; designation: string; contact_no: string;
@@ -128,10 +128,28 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
       const { data } = await supabase.rpc('find_duplicate_lead', { p_email: email, p_exclude: lead?.id ?? null });
       const hit = Array.isArray(data) ? data[0] : null;
       if (hit) {
-        setDup(`${hit.brand} is owned by ${hit.owner_name} (stage: ${hit.lead_stage}). Press save again to add it anyway, or change the email.`);
+        setDup(`Lead with email "${email}" already exists for ${hit.brand}, owned by ${hit.owner_name} (stage: ${hit.lead_stage}). Press save again to proceed anyway, or change the email.`);
         setDupAck(true);
         setBusy(false);
         return;
+      }
+
+      const normPhone = normalizePhoneForDedupe(f.contact_no);
+      if (normPhone) {
+        const { data: allLeadsData } = await supabase.from('leads').select('id, brand, owner_id, lead_stage, comments').neq('id', lead?.id || '00000000-0000-0000-0000-000000000000').limit(2000);
+        if (allLeadsData) {
+          const phoneHit = allLeadsData.find((al: any) => {
+            const decoded = decodeLeadComments(al.comments);
+            return normalizePhoneForDedupe(decoded.meta.contact_no) === normPhone;
+          });
+          if (phoneHit) {
+            const ownerName = nameOf(phoneHit.owner_id);
+            setDup(`Lead with phone number "${f.contact_no}" already exists in CRM for ${phoneHit.brand}, owned by ${ownerName} (stage: ${phoneHit.lead_stage}). Press save again to proceed anyway, or change the contact number.`);
+            setDupAck(true);
+            setBusy(false);
+            return;
+          }
+        }
       }
     }
 
