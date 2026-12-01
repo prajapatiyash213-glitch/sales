@@ -174,15 +174,26 @@ export async function deleteMember(id: string): Promise<Result> {
   }
 }
 
-export async function updateMemberSharedAccess(userId: string, allowedMemberIds: string[]): Promise<Result> {
+export async function updateMemberSharedAccess(
+  userId: string,
+  allowedMemberIds: string[],
+  allowedCompanies: string[] = []
+): Promise<Result> {
   try {
     await assertAdmin();
     const admin = createAdminClient();
+    const { data: userData } = await admin.auth.admin.getUserById(userId);
+    const existingMeta = userData?.user?.user_metadata || {};
     const { error } = await admin.auth.admin.updateUserById(userId, {
-      user_metadata: { allowed_member_ids: allowedMemberIds }
+      user_metadata: {
+        ...existingMeta,
+        allowed_member_ids: allowedMemberIds,
+        allowed_companies: allowedCompanies
+      }
     });
     if (error) return { ok: false, message: error.message };
     revalidatePath('/admin');
+    revalidatePath('/sales');
     return { ok: true, message: 'Shared access permissions saved successfully' };
   } catch (e) {
     return { ok: false, message: (e as Error).message };

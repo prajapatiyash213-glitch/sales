@@ -224,7 +224,7 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
       email,
       company: effectiveCompany || null,
       brand: effectiveBrand,
-      owner_id: isAdmin ? f.owner_id : me.id,
+      owner_id: isAdmin ? f.owner_id : (targetLead ? targetLead.owner_id : me.id),
       lead_date: effectiveLeadDate,
       lead_source: effectiveLeadSource,
       lead_stage: effectiveLeadStage,
@@ -235,25 +235,49 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
       lead_status: effectiveLeadStatus
     };
 
-    let { data: savedLead, error } = targetLead
-      ? await supabase.from('leads').update(payload).eq('id', targetLead.id).select().maybeSingle()
-      : await supabase.from('leads').insert(payload).select().maybeSingle();
+    let savedLead: any = null;
+    let error: any = null;
 
-    if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-      const fallbackPayload = { ...payload };
-      delete fallbackPayload.first_name;
-      delete fallbackPayload.last_name;
-      delete fallbackPayload.designation;
-      delete fallbackPayload.mobile_phone;
-      delete fallbackPayload.corporate_phone;
-      delete fallbackPayload.contact_no;
-      if (error.message?.includes('company')) delete fallbackPayload.company;
+    if (!isAdmin && targetLead && targetLead.owner_id !== me.id) {
+      // Editing a shared lead owned by another member/company — save via authenticated server endpoint
+      try {
+        const res = await fetch('/api/member-leads', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: targetLead.id, patch: payload })
+        });
+        const resData = await res.json();
+        if (!res.ok) {
+          error = { message: resData?.error || 'Could not save shared lead' };
+        } else {
+          savedLead = resData.lead;
+        }
+      } catch (err: any) {
+        error = { message: err?.message || 'Could not save shared lead' };
+      }
+    } else {
+      const res = targetLead
+        ? await supabase.from('leads').update(payload).eq('id', targetLead.id).select().maybeSingle()
+        : await supabase.from('leads').insert(payload).select().maybeSingle();
+      savedLead = res.data;
+      error = res.error;
 
-      const retry = targetLead
-        ? await supabase.from('leads').update(fallbackPayload).eq('id', targetLead.id).select().maybeSingle()
-        : await supabase.from('leads').insert(fallbackPayload).select().maybeSingle();
-      error = retry.error;
-      savedLead = retry.data;
+      if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
+        const fallbackPayload = { ...payload };
+        delete fallbackPayload.first_name;
+        delete fallbackPayload.last_name;
+        delete fallbackPayload.designation;
+        delete fallbackPayload.mobile_phone;
+        delete fallbackPayload.corporate_phone;
+        delete fallbackPayload.contact_no;
+        if (error.message?.includes('company')) delete fallbackPayload.company;
+
+        const retry = targetLead
+          ? await supabase.from('leads').update(fallbackPayload).eq('id', targetLead.id).select().maybeSingle()
+          : await supabase.from('leads').insert(fallbackPayload).select().maybeSingle();
+        error = retry.error;
+        savedLead = retry.data;
+      }
     }
 
     if (typeof window !== 'undefined') {

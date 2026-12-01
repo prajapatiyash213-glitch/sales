@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { requireProfile } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import AppHeader from '@/components/AppHeader';
 import SalesShell from '@/components/SalesShell';
 import type { Profile } from '@/lib/types';
@@ -11,8 +12,15 @@ export default async function SalesPage() {
   const me = await requireProfile();
   if (me.role === 'admin') redirect('/admin');
 
-  const { data } = await createClient().from('profiles').select('id, email, full_name, role, active');
-  const people = (data as Profile[]) ?? [me];
+  let people: Profile[] = [me];
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin.from('profiles').select('id, email, full_name, role, active').order('full_name');
+    if (data && data.length > 0) people = data as Profile[];
+  } catch {
+    const { data } = await createClient().from('profiles').select('id, email, full_name, role, active');
+    if (data && data.length > 0) people = data as Profile[];
+  }
 
   return (
     <>

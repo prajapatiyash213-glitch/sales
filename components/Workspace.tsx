@@ -63,6 +63,38 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
+  const [bulkTargetOwnerId, setBulkTargetOwnerId] = useState<string>('');
+  const [transferring, setTransferring] = useState(false);
+  const [companyTransferOpen, setCompanyTransferOpen] = useState(false);
+  const [transferCompanies, setTransferCompanies] = useState<string[]>([]);
+  const [transferCompanySearch, setTransferCompanySearch] = useState('');
+  const [transferFromOwner, setTransferFromOwner] = useState<string>('all');
+  const [transferTargetOwner, setTransferTargetOwner] = useState<string>('');
+
+  const handleBulkTransferIds = async (idsArray: string[], targetOwnerId: string, label: string) => {
+    if (!isAdmin || idsArray.length === 0 || !targetOwnerId) return;
+    const targetName = formatMemberName(people.find(p => p.id === targetOwnerId), 'selected member');
+    if (!confirm(`Transfer ${idsArray.length} ${idsArray.length === 1 ? 'lead' : 'leads'} (${label}) to ${targetName}?`)) {
+      return;
+    }
+    setTransferring(true);
+    try {
+      for (let i = 0; i < idsArray.length; i += 100) {
+        const chunk = idsArray.slice(i, i + 100);
+        const { error } = await supabase.from('leads').update({ owner_id: targetOwnerId }).in('id', chunk);
+        if (error) throw error;
+      }
+      toast.show(`Successfully transferred ${idsArray.length} leads to ${targetName}.`);
+      setSelectedLeadIds(new Set());
+      setCompanyTransferOpen(false);
+      setTransferCompanies([]);
+      await reload();
+    } catch (err: any) {
+      toast.show(`Failed to transfer leads: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setTransferring(false);
+    }
+  };
 
   const handleBulkDelete = async () => {
     if (!isAdmin || selectedLeadIds.size === 0) return;
@@ -184,17 +216,20 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
 
   // Leads scoped by owner filter:
   // - Admins see all leads or filter by owner
-  // - Sales members see their own leads + any leads of allowed_member_ids (configured by Admin)
+  // - Sales members see their own leads + leads of allowed_member_ids + leads of allowed_companies
   const scoped = useMemo(() => {
     if (isAdmin) {
       return leads.filter(l => owner === 'all' || l.owner_id === owner);
     }
     const myAllowed = new Set([me.id, ...(me.allowed_member_ids || [])]);
-    if (owner === 'all') {
-      return leads.filter(l => myAllowed.has(l.owner_id));
-    }
-    return leads.filter(l => myAllowed.has(l.owner_id) && l.owner_id === owner);
-  }, [leads, owner, isAdmin, me.id, me.allowed_member_ids]);
+    const myAllowedCompanies = new Set((me.allowed_companies || []).map(c => c.trim().toLowerCase()).filter(Boolean));
+    const accessible = leads.filter(l => {
+      const comp = (l.company || '').trim().toLowerCase();
+      return myAllowed.has(l.owner_id) || (comp && myAllowedCompanies.has(comp));
+    });
+    if (owner === 'all') return accessible;
+    return accessible.filter(l => l.owner_id === owner);
+  }, [leads, owner, isAdmin, me.id, me.allowed_member_ids, me.allowed_companies]);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -238,9 +273,10 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
 
   const openLead = (lead: Lead | null) => setEditor({ open: true, lead });
 
+  const hasSharedScope = Boolean((me.allowed_member_ids && me.allowed_member_ids.length > 0) || (me.allowed_companies && me.allowed_companies.length > 0));
   const title = isAdmin
     ? (owner === 'all' ? 'Whole team pipeline' : `${nameOf(owner)}\u2019s pipeline`)
-    : (me.allowed_member_ids && me.allowed_member_ids.length > 0
+    : (hasSharedScope
         ? (owner === 'all' ? 'Shared team pipeline' : (owner === me.id ? 'My pipeline' : `${nameOf(owner)}\u2019s pipeline`))
         : 'My pipeline');
 
@@ -325,7 +361,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           <option value="all">All designations ({designations.length})</option>
           {designations.map(d => <option key={d} value={d}>{d}</option>)}
         </select>
-        {(isAdmin || (me.allowed_member_ids && me.allowed_member_ids.length > 0)) && (
+        {(isAdmin || hasSharedScope) && (
           <select value={owner} onChange={e => setOwner(e.target.value)} aria-label="Filter by owner">
             <option value="all">{isAdmin ? 'All members' : 'All accessible leads'}</option>
             {!isAdmin && <option value={me.id}>My leads only</option>}
@@ -392,6 +428,24 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           <button
             type="button"
             className="btn"
+            style={{ background: '#EFF6FF', color: '#1D4ED8', borderColor: '#BFDBFE', fontWeight: 600 }}
+            onClick={() => {
+              const firstTarget = members.find(m => m.role === 'member') || members[0];
+              setTransferTargetOwner(firstTarget?.id || me.id);
+              setTransferCompanies(companyFilter !== 'all' ? [companyFilter] : []);
+              setTransferCompanySearch('');
+              setTransferFromOwner('all');
+              setCompanyTransferOpen(true);
+            }}
+            title="Transfer all leads of selected companies to a team member"
+          >
+            🏢 Transfer by Company
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            type="button"
+            className="btn"
             style={{
               background: '#FEE2E2',
               color: '#991B1B',
@@ -440,8 +494,8 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           {/* Admin Multi-Select Bulk Action Bar */}
           {isAdmin && selectedLeadIds.size > 0 && (
             <div style={{
-              background: '#FEF2F2',
-              border: '1.5px solid #FCA5A5',
+              background: '#F8FAFC',
+              border: '1.5px solid #CBD5E1',
               borderRadius: 12,
               padding: '12px 18px',
               marginBottom: 16,
@@ -450,20 +504,48 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
               justifyContent: 'space-between',
               flexWrap: 'wrap',
               gap: 12,
-              boxShadow: '0 4px 6px -1px rgba(220, 38, 38, 0.08)'
+              boxShadow: '0 4px 6px -1px rgba(15, 23, 42, 0.06)'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 20 }}>🗑️</span>
+                <span style={{ fontSize: 20 }}>✅</span>
                 <div>
-                  <div style={{ fontWeight: 800, color: '#991B1B', fontSize: 14 }}>
+                  <div style={{ fontWeight: 800, color: '#0F172A', fontSize: 14 }}>
                     {selectedLeadIds.size} {selectedLeadIds.size === 1 ? 'lead' : 'leads'} selected
                   </div>
-                  <div style={{ fontSize: 11, color: '#7F1D1D' }}>
-                    Multi-select delete: Delete all selected leads together with one click.
+                  <div style={{ fontSize: 11, color: '#64748B' }}>
+                    Transfer selected leads to a team member or delete them together.
                   </div>
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <select
+                  value={bulkTargetOwnerId}
+                  onChange={e => setBulkTargetOwnerId(e.target.value)}
+                  disabled={transferring}
+                  aria-label="Select member to transfer selected leads"
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    border: '1px solid #CBD5E1',
+                    fontSize: 12,
+                    background: '#FFFFFF',
+                    color: '#0F172A'
+                  }}
+                >
+                  <option value="">Select member to transfer…</option>
+                  {members.map(m => (
+                    <option key={m.id} value={m.id}>{nameOf(m.id)}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={!bulkTargetOwnerId || transferring}
+                  style={{ fontSize: 12, padding: '8px 14px', fontWeight: 700 }}
+                  onClick={() => handleBulkTransferIds(Array.from(selectedLeadIds), bulkTargetOwnerId, `${selectedLeadIds.size} selected`)}
+                >
+                  {transferring ? 'Transferring…' : `👤 Transfer (${selectedLeadIds.size})`}
+                </button>
                 <button
                   type="button"
                   className="btn"
@@ -475,6 +557,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                 <button
                   type="button"
                   className="btn danger"
+                  disabled={transferring}
                   style={{
                     background: '#DC2626',
                     color: '#FFFFFF',
@@ -487,7 +570,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                   }}
                   onClick={handleBulkDelete}
                 >
-                  🗑️ Delete {selectedLeadIds.size} Selected {selectedLeadIds.size === 1 ? 'Lead' : 'Leads'}
+                  🗑️ Delete ({selectedLeadIds.size})
                 </button>
               </div>
             </div>
@@ -807,7 +890,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
         open={editor.open}
         lead={editor.lead}
         me={me}
-        people={isAdmin ? people : [me]}
+        people={people.length ? people : [me]}
         isAdmin={isAdmin}
         onClose={() => setEditor(e => ({ ...e, open: false }))}
         onSaved={msg => { toast.show(msg); reload(); }}
@@ -820,6 +903,187 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
         reload={reload}
         leads={leads}
       />
+
+      {companyTransferOpen && isAdmin && (() => {
+        const companyStats = new Map<string, Lead[]>();
+        leads.forEach(l => {
+          const c = displayCompany(l);
+          if (c === '—') return;
+          if (!companyStats.has(c)) companyStats.set(c, []);
+          companyStats.get(c)!.push(l);
+        });
+        const sortedCompanies = Array.from(companyStats.entries())
+          .map(([name, list]) => ({ name, list }))
+          .sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name))
+          .filter(c => !transferCompanySearch.trim() || c.name.toLowerCase().includes(transferCompanySearch.trim().toLowerCase()));
+
+        const selectedSet = new Set(transferCompanies.map(c => c.toLowerCase()));
+        const matchingLeadsToTransfer = leads.filter(l => {
+          const c = displayCompany(l);
+          if (c === '—' || !selectedSet.has(c.toLowerCase())) return false;
+          if (transferFromOwner !== 'all' && l.owner_id !== transferFromOwner) return false;
+          return l.owner_id !== transferTargetOwner;
+        });
+
+        return (
+          <>
+            <div className="scrim open" onClick={() => !transferring && setCompanyTransferOpen(false)} />
+            <div
+              className="dialog open"
+              style={{
+                position: 'fixed',
+                top: '50%',
+                left: '50%',
+                transform: 'translate(-50%, -50%)',
+                zIndex: 1000,
+                background: '#FFFFFF',
+                borderRadius: 16,
+                boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
+                width: 'min(560px, 94vw)',
+                padding: 24,
+                border: '1px solid #CBD5E1'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0F172A' }}>
+                    🏢 Bulk Transfer Leads by Company
+                  </h3>
+                  <p style={{ margin: '4px 0 0 0', fontSize: 12, color: '#64748B' }}>
+                    Select one or more companies and assign all their leads to a team member in one click.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={transferring}
+                  onClick={() => setCompanyTransferOpen(false)}
+                  style={{ padding: '4px 8px' }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                    Transfer To Member:
+                  </label>
+                  <select
+                    value={transferTargetOwner}
+                    onChange={e => setTransferTargetOwner(e.target.value)}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13, background: '#FFFFFF' }}
+                  >
+                    {members.map(m => (
+                      <option key={m.id} value={m.id}>{nameOf(m.id)} ({m.role === 'admin' ? 'Admin' : 'Sales'})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                    Current Owner Filter:
+                  </label>
+                  <select
+                    value={transferFromOwner}
+                    onChange={e => setTransferFromOwner(e.target.value)}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13, background: '#FFFFFF' }}
+                  >
+                    <option value="all">All current owners</option>
+                    {members.map(m => (
+                      <option key={m.id} value={m.id}>Only {nameOf(m.id)}&apos;s leads</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <input
+                type="search"
+                placeholder="Search company…"
+                value={transferCompanySearch}
+                onChange={e => setTransferCompanySearch(e.target.value)}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #CBD5E1', marginBottom: 10, fontSize: 13 }}
+              />
+
+              <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid #E2E8F0', borderRadius: 10, padding: 10, marginBottom: 14 }}>
+                {sortedCompanies.length === 0 ? (
+                  <div className="empty" style={{ padding: 16 }}>No companies match your search.</div>
+                ) : sortedCompanies.map(c => {
+                  const isChecked = selectedSet.has(c.name.toLowerCase());
+                  const eligibleCount = c.list.filter(l => (transferFromOwner === 'all' || l.owner_id === transferFromOwner) && l.owner_id !== transferTargetOwner).length;
+                  const ownerNames = Array.from(new Set(c.list.map(l => nameOf(l.owner_id)))).slice(0, 2).join(', ');
+                  return (
+                    <label
+                      key={c.name}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        background: isChecked ? '#EFF6FF' : 'transparent',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid #F1F5F9',
+                        gap: 8
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={e => {
+                            if (e.target.checked) {
+                              setTransferCompanies(prev => Array.from(new Set([...prev, c.name])));
+                            } else {
+                              setTransferCompanies(prev => prev.filter(x => x.toLowerCase() !== c.name.toLowerCase()));
+                            }
+                          }}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 13, fontWeight: isChecked ? 700 : 600, color: '#0F172A' }}>{c.name}</div>
+                          <div style={{ fontSize: 11, color: '#64748B' }}>Currently with: {ownerNames}</div>
+                        </div>
+                      </div>
+                      <span style={{ fontSize: 12, color: '#1D4ED8', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        {eligibleCount} / {c.list.length} leads
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, color: '#475569', fontWeight: 600 }}>
+                  {transferCompanies.length} {transferCompanies.length === 1 ? 'company' : 'companies'} selected • <strong>{matchingLeadsToTransfer.length}</strong> leads will transfer
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={transferring}
+                    onClick={() => setCompanyTransferOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={transferring || matchingLeadsToTransfer.length === 0 || !transferTargetOwner}
+                    onClick={() =>
+                      handleBulkTransferIds(
+                        matchingLeadsToTransfer.map(l => l.id),
+                        transferTargetOwner,
+                        `${transferCompanies.slice(0, 2).join(', ')}${transferCompanies.length > 2 ? ` +${transferCompanies.length - 2}` : ''}`
+                      )
+                    }
+                  >
+                    {transferring ? 'Transferring…' : `🏢 Transfer ${matchingLeadsToTransfer.length} Leads`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        );
+      })()}
 
       {clearModalOpen && (
         <>

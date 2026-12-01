@@ -8,6 +8,7 @@ export interface Profile {
   active: boolean;
   created_at?: string;
   allowed_member_ids?: string[];
+  allowed_companies?: string[];
 }
 
 export interface Lead {

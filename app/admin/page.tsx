@@ -27,7 +27,8 @@ export default async function AdminPage() {
   const metaMap = new Map((usersResult?.data?.users || []).map(u => [u.id, u.user_metadata || {}]));
   const people: Profile[] = ((profilesData as Profile[]) ?? [me]).map(p => ({
     ...p,
-    allowed_member_ids: (metaMap.get(p.id)?.allowed_member_ids as string[]) || []
+    allowed_member_ids: (metaMap.get(p.id)?.allowed_member_ids as string[]) || [],
+    allowed_companies: (metaMap.get(p.id)?.allowed_companies as string[]) || []
   }));
 
   return (

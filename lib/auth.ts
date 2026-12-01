@@ -28,6 +28,7 @@ export async function requireProfile(): Promise<Profile> {
   }
   return {
     ...profile,
-    allowed_member_ids: (user.user_metadata?.allowed_member_ids as string[]) || []
+    allowed_member_ids: (user.user_metadata?.allowed_member_ids as string[]) || [],
+    allowed_companies: (user.user_metadata?.allowed_companies as string[]) || []
   } as Profile;
 }

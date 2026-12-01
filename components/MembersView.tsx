@@ -1,5 +1,5 @@
 'use client';
-import { useState, useTransition, type FormEvent } from 'react';
+import { useMemo, useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { deleteMember, inviteMember, resendMemberInvite, updateMember, updateMemberSharedAccess } from '@/app/admin/actions';
 import { formatMemberName, initials } from '@/lib/format';
@@ -16,7 +16,22 @@ export default function MembersView({ people, me, leads }: { people: Profile[]; 
   const [role, setRole] = useState<Role>('member');
   const [err, setErr] = useState('');
   const [sharedModal, setSharedModal] = useState<Profile | null>(null);
+  const [sharedTab, setSharedTab] = useState<'companies' | 'members'>('companies');
   const [allowedIds, setAllowedIds] = useState<string[]>([]);
+  const [allowedCompanies, setAllowedCompanies] = useState<string[]>([]);
+  const [companySearch, setCompanySearch] = useState('');
+
+  const companyOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    leads.forEach(l => {
+      const comp = (l.company || '').trim();
+      if (!comp || comp === '—') return;
+      counts.set(comp, (counts.get(comp) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .map(([comp, count]) => ({ name: comp, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [leads]);
 
   function onInvite(e: FormEvent) {
     e.preventDefault();
@@ -58,7 +73,7 @@ export default function MembersView({ people, me, leads }: { people: Profile[]; 
   function saveSharedAccess() {
     if (!sharedModal) return;
     start(async () => {
-      const r = await updateMemberSharedAccess(sharedModal.id, allowedIds);
+      const r = await updateMemberSharedAccess(sharedModal.id, allowedIds, allowedCompanies);
       toast.show(r.message);
       if (r.ok) {
         setSharedModal(null);
@@ -107,28 +122,40 @@ export default function MembersView({ people, me, leads }: { people: Profile[]; 
                 </td>
                 <td>{leads.filter(l => l.owner_id === p.id).length}</td>
                 <td style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  {p.role === 'member' && p.id !== me.id && (
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{
-                        background: (p.allowed_member_ids && p.allowed_member_ids.length > 0) ? '#EFF6FF' : '#F8FAFC',
-                        color: (p.allowed_member_ids && p.allowed_member_ids.length > 0) ? '#1D4ED8' : '#475569',
-                        borderColor: (p.allowed_member_ids && p.allowed_member_ids.length > 0) ? '#BFDBFE' : '#CBD5E1',
-                        fontSize: 12,
-                        padding: '5px 10px',
-                        fontWeight: 600
-                      }}
-                      disabled={pending}
-                      onClick={() => {
-                        setSharedModal(p);
-                        setAllowedIds(p.allowed_member_ids || []);
-                      }}
-                      title="Configure which other members' leads this user can see"
-                    >
-                      🔗 {(p.allowed_member_ids && p.allowed_member_ids.length > 0) ? `Shared (${p.allowed_member_ids.length})` : 'Share Access'}
-                    </button>
-                  )}
+                  {p.role === 'member' && p.id !== me.id && (() => {
+                    const mCount = p.allowed_member_ids?.length || 0;
+                    const cCount = p.allowed_companies?.length || 0;
+                    const hasAny = mCount > 0 || cCount > 0;
+                    const summaryParts = [
+                      ...(cCount > 0 ? [`${cCount} Co.`] : []),
+                      ...(mCount > 0 ? [`${mCount} Mem.`] : []),
+                    ];
+                    return (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{
+                          background: hasAny ? '#EFF6FF' : '#F8FAFC',
+                          color: hasAny ? '#1D4ED8' : '#475569',
+                          borderColor: hasAny ? '#BFDBFE' : '#CBD5E1',
+                          fontSize: 12,
+                          padding: '5px 10px',
+                          fontWeight: 600
+                        }}
+                        disabled={pending}
+                        onClick={() => {
+                          setSharedModal(p);
+                          setAllowedIds(p.allowed_member_ids || []);
+                          setAllowedCompanies(p.allowed_companies || []);
+                          setCompanySearch('');
+                          setSharedTab('companies');
+                        }}
+                        title="Configure company-wise or member-wise access for this user"
+                      >
+                        🔗 {hasAny ? `Shared (${summaryParts.join(', ')})` : 'Share Access'}
+                      </button>
+                    );
+                  })()}
                   {p.id === me.id ? <span className="muted">Active (You)</span> : (
                     <>
                       <button type="button" className="btn outline" disabled={pending} onClick={() => resend(p.email)}>
@@ -161,7 +188,7 @@ export default function MembersView({ people, me, leads }: { people: Profile[]; 
               background: '#FFFFFF',
               borderRadius: 16,
               boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
-              width: 'min(500px, 92vw)',
+              width: 'min(540px, 92vw)',
               padding: 24,
               border: '1px solid #E2E8F0'
             }}
@@ -172,7 +199,7 @@ export default function MembersView({ people, me, leads }: { people: Profile[]; 
                   Shared Access: {sharedModal.full_name || sharedModal.email}
                 </h3>
                 <p style={{ margin: '4px 0 0 0', fontSize: 12, color: '#64748B' }}>
-                  Select which other members&apos; leads <strong>{sharedModal.full_name || sharedModal.email}</strong> is allowed to view and work on.
+                  Give company-wise or team member-wise access to <strong>{sharedModal.full_name || sharedModal.email}</strong>.
                 </p>
               </div>
               <button
@@ -186,50 +213,123 @@ export default function MembersView({ people, me, leads }: { people: Profile[]; 
               </button>
             </div>
 
-            <div style={{ maxHeight: 300, overflowY: 'auto', border: '1px solid #E2E8F0', borderRadius: 10, padding: 12, marginBottom: 16 }}>
-              {people.filter(other => other.id !== sharedModal.id).map(other => {
-                const isChecked = allowedIds.includes(other.id);
-                const leadCount = leads.filter(l => l.owner_id === other.id).length;
-                return (
-                  <label
-                    key={other.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '8px 10px',
-                      borderRadius: 8,
-                      background: isChecked ? '#EFF6FF' : 'transparent',
-                      cursor: 'pointer',
-                      borderBottom: '1px solid #F1F5F9'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={e => {
-                          if (e.target.checked) {
-                            setAllowedIds(prev => [...prev, other.id]);
-                          } else {
-                            setAllowedIds(prev => prev.filter(id => id !== other.id));
-                          }
-                        }}
-                      />
-                      <span style={{ fontSize: 13, fontWeight: isChecked ? 700 : 500, color: '#0F172A' }}>
-                        {other.full_name || other.email}
-                        <span style={{ fontSize: 11, color: '#64748B', marginLeft: 6 }}>
-                          ({other.role === 'admin' ? 'Admin' : 'Sales'})
-                        </span>
-                      </span>
-                    </div>
-                    <span style={{ fontSize: 12, color: '#64748B', fontWeight: 600 }}>
-                      {leadCount} leads
-                    </span>
-                  </label>
-                );
-              })}
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              <button
+                type="button"
+                className={`btn ${sharedTab === 'companies' ? 'primary' : 'outline'}`}
+                style={{ fontSize: 12, padding: '6px 12px' }}
+                onClick={() => setSharedTab('companies')}
+              >
+                🏢 By Company ({allowedCompanies.length})
+              </button>
+              <button
+                type="button"
+                className={`btn ${sharedTab === 'members' ? 'primary' : 'outline'}`}
+                style={{ fontSize: 12, padding: '6px 12px' }}
+                onClick={() => setSharedTab('members')}
+              >
+                👤 By Team Member ({allowedIds.length})
+              </button>
             </div>
+
+            {sharedTab === 'companies' ? (
+              <div>
+                <input
+                  type="search"
+                  placeholder="Search company name…"
+                  value={companySearch}
+                  onChange={e => setCompanySearch(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #CBD5E1', marginBottom: 10, fontSize: 13 }}
+                />
+                <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid #E2E8F0', borderRadius: 10, padding: 10, marginBottom: 16 }}>
+                  {companyOptions
+                    .filter(c => !companySearch.trim() || c.name.toLowerCase().includes(companySearch.trim().toLowerCase()))
+                    .map(c => {
+                      const isChecked = allowedCompanies.some(ac => ac.toLowerCase() === c.name.toLowerCase());
+                      return (
+                        <label
+                          key={c.name}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '8px 10px',
+                            borderRadius: 8,
+                            background: isChecked ? '#EFF6FF' : 'transparent',
+                            cursor: 'pointer',
+                            borderBottom: '1px solid #F1F5F9'
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={e => {
+                                if (e.target.checked) {
+                                  setAllowedCompanies(prev => Array.from(new Set([...prev, c.name])));
+                                } else {
+                                  setAllowedCompanies(prev => prev.filter(ac => ac.toLowerCase() !== c.name.toLowerCase()));
+                                }
+                              }}
+                            />
+                            <span style={{ fontSize: 13, fontWeight: isChecked ? 700 : 500, color: '#0F172A' }}>
+                              {c.name}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: 12, color: '#64748B', fontWeight: 600 }}>
+                            {c.count} leads
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+            ) : (
+              <div style={{ maxHeight: 300, overflowY: 'auto', border: '1px solid #E2E8F0', borderRadius: 10, padding: 12, marginBottom: 16 }}>
+                {people.filter(other => other.id !== sharedModal.id).map(other => {
+                  const isChecked = allowedIds.includes(other.id);
+                  const leadCount = leads.filter(l => l.owner_id === other.id).length;
+                  return (
+                    <label
+                      key={other.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        background: isChecked ? '#EFF6FF' : 'transparent',
+                        cursor: 'pointer',
+                        borderBottom: '1px solid #F1F5F9'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={e => {
+                            if (e.target.checked) {
+                              setAllowedIds(prev => [...prev, other.id]);
+                            } else {
+                              setAllowedIds(prev => prev.filter(id => id !== other.id));
+                            }
+                          }}
+                        />
+                        <span style={{ fontSize: 13, fontWeight: isChecked ? 700 : 500, color: '#0F172A' }}>
+                          {other.full_name || other.email}
+                          <span style={{ fontSize: 11, color: '#64748B', marginLeft: 6 }}>
+                            ({other.role === 'admin' ? 'Admin' : 'Sales'})
+                          </span>
+                        </span>
+                      </div>
+                      <span style={{ fontSize: 12, color: '#64748B', fontWeight: 600 }}>
+                        {leadCount} leads
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
               <button
