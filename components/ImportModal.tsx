@@ -43,7 +43,7 @@ interface UploadedFileInfo {
   count: number;
 }
 
-import { BRANDS, STATUSES, STAGES } from '@/lib/constants';
+import { BRANDS, SOURCES, STATUSES, STAGES } from '@/lib/constants';
 
 const VALID_STATUSES = STATUSES;
 const VALID_STAGES = STAGES.map(s => s.key);
@@ -92,6 +92,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
   const [lastUploaded, setLastUploaded] = useState<UploadedFileInfo | null>(null);
   const [selectedOwnerId, setSelectedOwnerId] = useState<string>('auto');
   const [selectedBrand, setSelectedBrand] = useState<string>('auto');
+  const [selectedSource, setSelectedSource] = useState<string>('auto');
+  const [customSource, setCustomSource] = useState<string>('');
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -107,6 +109,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
     if (open) {
       setSelectedOwnerId('auto');
       setSelectedBrand('auto');
+      setSelectedSource('auto');
+      setCustomSource('');
     }
   }, [open]);
 
@@ -337,12 +341,16 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
         const finalOwnerId = selectedOwnerId !== 'auto' ? selectedOwnerId : (l.owner_id || me.id);
         const finalOwner = people.find(p => p.id === finalOwnerId) || me;
         const finalBrand = selectedBrand !== 'auto' ? selectedBrand : (l.brand || BRANDS[0]);
+        const finalSource = selectedSource === 'custom'
+          ? (customSource.trim() || l.lead_source || 'Excel Import')
+          : (selectedSource !== 'auto' ? selectedSource : (l.lead_source || 'Excel Import'));
 
         toInsert.push({
           ...l,
           owner_id: finalOwnerId,
           owner_name: finalOwner.full_name || finalOwner.email,
-          brand: finalBrand
+          brand: finalBrand,
+          lead_source: finalSource
         });
       }
 
@@ -733,12 +741,57 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                         ))}
                       </select>
                     </div>
+
+                    {/* Lead Source Selection */}
+                    <div>
+                      <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 6 }}>
+                        📌 Select Lead Source:
+                      </label>
+                      <select
+                        value={selectedSource}
+                        onChange={e => setSelectedSource(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: '1px solid #CBD5E1',
+                          fontSize: 13,
+                          background: '#FFFFFF',
+                          color: '#0F172A',
+                          fontWeight: 500
+                        }}
+                      >
+                        <option value="auto">⚡ Auto (Keep from file / Excel Import)</option>
+                        {Array.from(new Set([...SOURCES, ...(leads || []).map(l => l.lead_source).filter(Boolean), 'Excel Import'])).map(s => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                        <option value="custom">✏️ Custom Source…</option>
+                      </select>
+                      {selectedSource === 'custom' && (
+                        <input
+                          type="text"
+                          value={customSource}
+                          onChange={e => setCustomSource(e.target.value)}
+                          placeholder="Enter custom lead source (e.g. LinkedIn, Event)"
+                          style={{
+                            width: '100%',
+                            marginTop: 8,
+                            padding: '7px 10px',
+                            borderRadius: 8,
+                            border: '1px solid #CBD5E1',
+                            fontSize: 12,
+                            background: '#FFFFFF',
+                            color: '#0F172A'
+                          }}
+                        />
+                      )}
+                    </div>
                   </div>
 
                   <div style={{ marginTop: 10, fontSize: 11, color: '#64748B', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span>ℹ️</span>
                     <span>
-                      Existing CRM records and duplicate contacts will remain completely untouched. Selected Owner &amp; Brand apply strictly to <strong>new incoming leads</strong>.
+                      Existing CRM records and duplicate contacts will remain completely untouched. Selected Owner, Brand &amp; Lead Source apply strictly to <strong>new incoming leads</strong>.
                     </span>
                   </div>
                 </div>
@@ -772,6 +825,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                         <th>Email</th>
                         <th>Company</th>
                         <th>Brand</th>
+                        <th>Source</th>
                         <th>Allocated To</th>
                         <th>Stage</th>
                       </tr>
@@ -783,6 +837,9 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                         const displayBrand = dup.isDup
                           ? item.brand
                           : (selectedBrand !== 'auto' ? selectedBrand : item.brand);
+                        const displaySource = dup.isDup
+                          ? item.lead_source
+                          : (selectedSource === 'custom' ? (customSource.trim() || item.lead_source) : (selectedSource !== 'auto' ? selectedSource : item.lead_source));
                         const displayOwnerName = dup.isDup
                           ? item.owner_name
                           : (selectedOwnerId !== 'auto' && selectedOwner ? (selectedOwner.full_name || selectedOwner.email) : item.owner_name);
@@ -818,6 +875,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                             <td>{item.email}</td>
                             <td>{item.company || '—'}</td>
                             <td><strong>{displayBrand}</strong></td>
+                            <td>{displaySource}</td>
                             <td>
                               <span className="role-tag admin" style={{ background: '#E0F2FE', color: '#0369A1' }}>
                                 👤 {displayOwnerName}
@@ -837,7 +895,11 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
 
         <div className="dr-foot">
           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="btn primary" onClick={handleImport} disabled={!parsed.length || busy || newLeadsCount === 0}>
+          <button
+            className="btn primary"
+            onClick={handleImport}
+            disabled={!parsed.length || busy || newLeadsCount === 0 || (selectedSource === 'custom' && !customSource.trim())}
+          >
             {busy ? 'Importing…' : (newLeadsCount > 0 ? `Import ${newLeadsCount} New Leads (${duplicateLeadsCount} Duplicates Skipped)` : (parsed.length > 0 ? 'All Leads Are Duplicates (0 To Import)' : 'Import Leads'))}
           </button>
         </div>
