@@ -127,13 +127,13 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
     return map;
   }, [leads]);
 
+  // Deduplicate by personal Mobile Phone only (Corporate Phone is often shared by many colleagues at the same company)
   const existingPhoneMap = useMemo(() => {
     const map = new Map<string, Lead>();
     (leads || []).forEach(l => {
-      [l.mobile_phone, l.corporate_phone, l.contact_no].forEach(val => {
-        const ph = normalizePhoneForDedupe(val);
-        if (ph && !map.has(ph)) map.set(ph, l);
-      });
+      const mobileVal = l.mobile_phone || (!l.corporate_phone ? l.contact_no : '');
+      const ph = normalizePhoneForDedupe(mobileVal);
+      if (ph && !map.has(ph)) map.set(ph, l);
     });
     return map;
   }, [leads]);
@@ -265,11 +265,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
 
   function checkDuplicate(item: ParsedLead, idx: number, all: ParsedLead[]) {
     const em = (item.email || '').trim().toLowerCase();
-    const itemPhones = Array.from(new Set(
-      [item.mobile_phone, item.corporate_phone, item.contact_no]
-        .map(normalizePhoneForDedupe)
-        .filter(Boolean)
-    ));
+    const itemMobilePh = normalizePhoneForDedupe(item.mobile_phone || (!item.corporate_phone ? item.contact_no : ''));
 
     // 1. Check existing CRM leads by Email
     if (em && existingEmailMap.has(em)) {
@@ -284,19 +280,17 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
       };
     }
 
-    // 2. Check existing CRM leads by Mobile or Corporate Phone Number
-    for (const ph of itemPhones) {
-      if (existingPhoneMap.has(ph)) {
-        const hit = existingPhoneMap.get(ph)!;
-        const owner = people.find(p => p.id === hit.owner_id);
-        const ownerName = owner ? (owner.full_name || owner.email) : 'Team Member';
-        return {
-          isDup: true,
-          type: 'phone',
-          badge: `⚠️ Dup Phone (${ownerName})`,
-          reason: `Phone number already exists in CRM (Assigned to ${ownerName}, Company: ${hit.company || '—'})`
-        };
-      }
+    // 2. Check existing CRM leads by personal Mobile Phone Number
+    if (itemMobilePh && existingPhoneMap.has(itemMobilePh)) {
+      const hit = existingPhoneMap.get(itemMobilePh)!;
+      const owner = people.find(p => p.id === hit.owner_id);
+      const ownerName = owner ? (owner.full_name || owner.email) : 'Team Member';
+      return {
+        isDup: true,
+        type: 'phone',
+        badge: `⚠️ Dup Mobile (${ownerName})`,
+        reason: `Mobile number already exists in CRM (Assigned to ${ownerName}, Company: ${hit.company || '—'})`
+      };
     }
 
     // 3. Check duplicate within the uploaded sheet itself
@@ -310,15 +304,13 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
           reason: `Repeated email within this file (Matches Row #${i + 1})`
         };
       }
-      const prevPhones = [prev.mobile_phone, prev.corporate_phone, prev.contact_no]
-        .map(normalizePhoneForDedupe)
-        .filter(Boolean);
-      if (itemPhones.some(ph => prevPhones.includes(ph))) {
+      const prevMobilePh = normalizePhoneForDedupe(prev.mobile_phone || (!prev.corporate_phone ? prev.contact_no : ''));
+      if (itemMobilePh && prevMobilePh && itemMobilePh === prevMobilePh) {
         return {
           isDup: true,
           type: 'sheet',
-          badge: `⚠️ Dup Phone (#${i + 1})`,
-          reason: `Repeated phone within this file (Matches Row #${i + 1})`
+          badge: `⚠️ Dup Mobile (#${i + 1})`,
+          reason: `Repeated mobile phone within this file (Matches Row #${i + 1})`
         };
       }
     }

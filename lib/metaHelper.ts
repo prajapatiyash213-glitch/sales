@@ -335,8 +335,8 @@ export function parseLeadRow(row: Record<string, any>) {
     excludeKeySubstrings: ['mobile', 'cell', 'personal', 'email', 'mail', 'id', 'name', 'person', 'title', 'brand', 'source', 'stage', 'status', 'url', 'web', 'link'],
     validator: isValidContactNo
   });
-  const validMobile = isValidContactNo(mobilePhone) ? mobilePhone : '';
-  const validCorporate = isValidContactNo(corporatePhone) ? corporatePhone : '';
+  const validMobile = isValidContactNo(mobilePhone) ? mobilePhone.replace(/^'+/, '').trim() : '';
+  const validCorporate = isValidContactNo(corporatePhone) ? corporatePhone.replace(/^'+/, '').trim() : '';
   const contactNo = validMobile || validCorporate || '';
   const email = extractEmailFromRow(row);
   const company = extractFromRow(row, COMPANY_ALIASES, {
