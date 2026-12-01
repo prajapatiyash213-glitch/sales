@@ -116,19 +116,38 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
     }
   }, [open]);
 
+  // Lookup maps for existing CRM leads by email and phone (must stay above early return!)
+  const existingEmailMap = useMemo(() => {
+    const map = new Map<string, Lead>();
+    (leads || []).forEach(l => {
+      const em = (l.email || '').trim().toLowerCase();
+      if (em) map.set(em, l);
+    });
+    return map;
+  }, [leads]);
+
+  const existingPhoneMap = useMemo(() => {
+    const map = new Map<string, Lead>();
+    (leads || []).forEach(l => {
+      [l.mobile_phone, l.corporate_phone, l.contact_no].forEach(val => {
+        const ph = normalizePhoneForDedupe(val);
+        if (ph && !map.has(ph)) map.set(ph, l);
+      });
+    });
+    return map;
+  }, [leads]);
+
   if (!open) return null;
 
   function findMember(ownerInput: string): Profile | null {
     if (!ownerInput) return null;
     const clean = ownerInput.trim().toLowerCase();
     return (
-      people.find(
-        p =>
-          p.full_name.trim().toLowerCase() === clean ||
-          p.email.trim().toLowerCase() === clean ||
-          p.full_name.trim().toLowerCase().includes(clean) ||
-          clean.includes(p.full_name.trim().toLowerCase())
-      ) ?? null
+      people.find(p => {
+        const fn = (p.full_name || '').trim().toLowerCase();
+        const em = (p.email || '').trim().toLowerCase();
+        return (fn && fn === clean) || (em && em === clean) || (fn && fn.includes(clean)) || (fn && clean.includes(fn));
+      }) ?? null
     );
   }
 
@@ -242,27 +261,6 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
     }
     toast.show('Uploaded file removed successfully.');
   }
-
-  // Lookup maps for existing CRM leads by email and phone
-  const existingEmailMap = useMemo(() => {
-    const map = new Map<string, Lead>();
-    (leads || []).forEach(l => {
-      const em = (l.email || '').trim().toLowerCase();
-      if (em) map.set(em, l);
-    });
-    return map;
-  }, [leads]);
-
-  const existingPhoneMap = useMemo(() => {
-    const map = new Map<string, Lead>();
-    (leads || []).forEach(l => {
-      [l.mobile_phone, l.corporate_phone, l.contact_no].forEach(val => {
-        const ph = normalizePhoneForDedupe(val);
-        if (ph && !map.has(ph)) map.set(ph, l);
-      });
-    });
-    return map;
-  }, [leads]);
 
   function checkDuplicate(item: ParsedLead, idx: number, all: ParsedLead[]) {
     const em = (item.email || '').trim().toLowerCase();
