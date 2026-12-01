@@ -17,6 +17,8 @@ export interface Lead {
   last_name?: string | null;
   designation?: string | null;
   contact_no?: string | null;
+  mobile_phone?: string | null;
+  corporate_phone?: string | null;
   company?: string | null;
   brand: string;
   owner_id: string;

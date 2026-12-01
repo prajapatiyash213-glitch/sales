@@ -7,7 +7,7 @@ import type { Activity, Lead, Profile } from '@/lib/types';
 import { encodeLeadComments, decodeLeadComments, parseFlexibleDate, sanitizeAndExtractEmail, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
 
 type Form = {
-  first_name: string; last_name: string; designation: string; contact_no: string;
+  first_name: string; last_name: string; designation: string; mobile_phone: string; corporate_phone: string;
   email: string; company: string; brand: string; owner_id: string; lead_date: string; lead_source: string; lead_stage: string;
   connect_date: string; comments: string; followup2_date: string; followup2_comments: string; lead_status: string;
 };
@@ -27,7 +27,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function blank(me: Profile, people: Profile[], isAdmin: boolean): Form {
   const firstMember = people.find(p => p.role === 'member' && p.active);
   return {
-    first_name: '', last_name: '', designation: '', contact_no: '',
+    first_name: '', last_name: '', designation: '', mobile_phone: '', corporate_phone: '',
     email: '', company: '', brand: BRANDS[0], owner_id: isAdmin ? (firstMember?.id ?? me.id) : me.id,
     lead_date: today(), lead_source: SOURCES[0], lead_stage: 'Discovery',
     connect_date: '', comments: '', followup2_date: '', followup2_comments: '', lead_status: 'New'
@@ -46,11 +46,28 @@ function fromLead(l: Lead): Form {
       }
     } catch {}
   }
+
+  const hasExplicitSplit =
+    'mobile_phone' in meta ||
+    'corporate_phone' in meta ||
+    Boolean(l.mobile_phone || l.corporate_phone || cached.mobilePhone || cached.mobile_phone || cached.corporatePhone || cached.corporate_phone);
+
+  const rawMob = l.mobile_phone || meta.mobile_phone || cached.mobilePhone || cached.mobile_phone || '';
+  const rawCorp = l.corporate_phone || meta.corporate_phone || cached.corporatePhone || cached.corporate_phone || '';
+  const rawLegacy = l.contact_no || meta.contact_no || cached.contactNo || cached.contact_no || '';
+
+  let mob = isValidContactNo(rawMob) ? rawMob : '';
+  const corp = isValidContactNo(rawCorp) ? rawCorp : '';
+  if (!hasExplicitSplit && !mob && !corp && isValidContactNo(rawLegacy)) {
+    mob = rawLegacy;
+  }
+
   return {
     first_name: l.first_name || meta.first_name || cached.firstName || cached.first_name || '',
     last_name: l.last_name || meta.last_name || cached.lastName || cached.last_name || '',
     designation: l.designation || meta.designation || cached.designation || '',
-    contact_no: isValidContactNo(l.contact_no || meta.contact_no || cached.contactNo || cached.contact_no || '') ? (l.contact_no || meta.contact_no || cached.contactNo || cached.contact_no || '') : '',
+    mobile_phone: mob,
+    corporate_phone: corp,
     email: l.email || '',
     company: l.company || cached.company || '',
     brand: l.brand || BRANDS[0],
@@ -134,20 +151,25 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
         return;
       }
 
-      const normPhone = normalizePhoneForDedupe(f.contact_no);
-      if (normPhone) {
+      const inputPhones = [f.mobile_phone, f.corporate_phone]
+        .map(v => ({ raw: v, norm: normalizePhoneForDedupe(v) }))
+        .filter(x => x.norm);
+      if (inputPhones.length > 0) {
         const { data: allLeadsData } = await supabase.from('leads').select('id, brand, owner_id, lead_stage, comments').neq('id', lead?.id || '00000000-0000-0000-0000-000000000000').limit(2000);
         if (allLeadsData) {
-          const phoneHit = allLeadsData.find((al: any) => {
-            const decoded = decodeLeadComments(al.comments);
-            return normalizePhoneForDedupe(decoded.meta.contact_no) === normPhone;
-          });
-          if (phoneHit) {
-            const ownerName = nameOf(phoneHit.owner_id);
-            setDup(`Lead with phone number "${f.contact_no}" already exists in CRM for ${phoneHit.brand}, owned by ${ownerName} (stage: ${phoneHit.lead_stage}). Press save again to proceed anyway, or change the contact number.`);
-            setDupAck(true);
-            setBusy(false);
-            return;
+          for (const inp of inputPhones) {
+            const phoneHit = allLeadsData.find((al: any) => {
+              const decoded = decodeLeadComments(al.comments);
+              return [decoded.meta.mobile_phone, decoded.meta.corporate_phone, decoded.meta.contact_no]
+                .some(v => normalizePhoneForDedupe(v) === inp.norm);
+            });
+            if (phoneHit) {
+              const ownerName = nameOf(phoneHit.owner_id);
+              setDup(`Lead with phone number "${inp.raw}" already exists in CRM for ${phoneHit.brand}, owned by ${ownerName} (stage: ${phoneHit.lead_stage}). Press save again to proceed anyway, or change the number.`);
+              setDupAck(true);
+              setBusy(false);
+              return;
+            }
           }
         }
       }
@@ -169,7 +191,13 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
     const effectiveFirstName = f.first_name.trim() || targetLead?.first_name || targetMeta.first_name || '';
     const effectiveLastName = f.last_name.trim() || targetLead?.last_name || targetMeta.last_name || '';
     const effectiveDesignation = f.designation.trim() || targetLead?.designation || targetMeta.designation || '';
-    const effectiveContactNo = f.contact_no.trim() || targetLead?.contact_no || targetMeta.contact_no || '';
+    const effectiveMobilePhone = targetLead && !lead
+      ? (f.mobile_phone.trim() || targetLead?.mobile_phone || targetMeta.mobile_phone || '')
+      : f.mobile_phone.trim();
+    const effectiveCorporatePhone = targetLead && !lead
+      ? (f.corporate_phone.trim() || targetLead?.corporate_phone || targetMeta.corporate_phone || '')
+      : f.corporate_phone.trim();
+    const effectiveContactNo = effectiveMobilePhone || effectiveCorporatePhone || '';
     const effectiveCompany = f.company.trim() || targetLead?.company || '';
     const effectiveBrand = f.brand.trim() || targetLead?.brand || BRANDS[0];
     const effectiveLeadDate = f.lead_date || targetLead?.lead_date || today();
@@ -185,6 +213,8 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
       first_name: effectiveFirstName,
       last_name: effectiveLastName,
       designation: effectiveDesignation,
+      mobile_phone: effectiveMobilePhone,
+      corporate_phone: effectiveCorporatePhone,
       contact_no: effectiveContactNo
     });
 
@@ -192,6 +222,8 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
       first_name: effectiveFirstName || null,
       last_name: effectiveLastName || null,
       designation: effectiveDesignation || null,
+      mobile_phone: effectiveMobilePhone || null,
+      corporate_phone: effectiveCorporatePhone || null,
       contact_no: effectiveContactNo || null,
       email,
       company: effectiveCompany || null,
@@ -216,6 +248,8 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
       delete fallbackPayload.first_name;
       delete fallbackPayload.last_name;
       delete fallbackPayload.designation;
+      delete fallbackPayload.mobile_phone;
+      delete fallbackPayload.corporate_phone;
       delete fallbackPayload.contact_no;
       if (error.message?.includes('company')) delete fallbackPayload.company;
 
@@ -235,6 +269,8 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
           firstName: effectiveFirstName,
           lastName: effectiveLastName,
           designation: effectiveDesignation,
+          mobilePhone: effectiveMobilePhone,
+          corporatePhone: effectiveCorporatePhone,
           contactNo: effectiveContactNo,
           company: effectiveCompany
         };
@@ -300,12 +336,15 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
                 <input type="text" value={f.last_name} onChange={e => set('last_name', e.target.value)} placeholder="e.g. Doe" />
               </label>
             </div>
+            <label className="f">Designation / Role
+              <input type="text" value={f.designation} onChange={e => set('designation', e.target.value)} placeholder="e.g. VP, CTO, Marketing Head" />
+            </label>
             <div className="grid2">
-              <label className="f">Designation / Role
-                <input type="text" value={f.designation} onChange={e => set('designation', e.target.value)} placeholder="e.g. VP, CTO, Marketing Head" />
+              <label className="f">Mobile Phone
+                <input type="tel" value={f.mobile_phone} onChange={e => set('mobile_phone', e.target.value)} placeholder="e.g. +91 98765 43210" />
               </label>
-              <label className="f">Contact Number
-                <input type="tel" value={f.contact_no} onChange={e => set('contact_no', e.target.value)} placeholder="e.g. +91 98765 43210" />
+              <label className="f">Corporate Phone
+                <input type="tel" value={f.corporate_phone} onChange={e => set('corporate_phone', e.target.value)} placeholder="e.g. +1 555-019-2834" />
               </label>
             </div>
             <label className="f">Email

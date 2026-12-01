@@ -45,6 +45,22 @@ export function useLeads() {
               delete metaMap[key].contact_no;
               dirty = true;
             }
+            if (metaMap[key]?.mobilePhone && !isValidContactNo(metaMap[key].mobilePhone)) {
+              delete metaMap[key].mobilePhone;
+              dirty = true;
+            }
+            if (metaMap[key]?.mobile_phone && !isValidContactNo(metaMap[key].mobile_phone)) {
+              delete metaMap[key].mobile_phone;
+              dirty = true;
+            }
+            if (metaMap[key]?.corporatePhone && !isValidContactNo(metaMap[key].corporatePhone)) {
+              delete metaMap[key].corporatePhone;
+              dirty = true;
+            }
+            if (metaMap[key]?.corporate_phone && !isValidContactNo(metaMap[key].corporate_phone)) {
+              delete metaMap[key].corporate_phone;
+              dirty = true;
+            }
           }
           if (dirty) {
             localStorage.setItem('sales_lead_metadata_cache_v1', JSON.stringify(metaMap));

@@ -198,6 +198,38 @@ export const FIRST_NAME_ALIASES = ['first name', 'firstname', 'fname', 'first_na
 export const LAST_NAME_ALIASES = ['last name', 'lastname', 'lname', 'last_name', 'surname'];
 export const FULL_NAME_ALIASES = ['name', 'full name', 'fullname', 'contact name', 'person name', 'lead name'];
 export const DESIGNATION_ALIASES = ['designation', 'title', 'role', 'job title', 'position', 'seniority'];
+export const MOBILE_PHONE_ALIASES = [
+  'mobile phone',
+  'mobile no',
+  'mobileno',
+  'mobile number',
+  'mobile',
+  'cell phone',
+  'cell',
+  'personal phone',
+  'direct phone',
+  'contact no',
+  'contact number',
+  'contactno',
+  'contact#',
+  'phone number',
+  'phone no',
+  'phoneno',
+  'phone',
+  'telephone'
+];
+export const CORPORATE_PHONE_ALIASES = [
+  'corporate phone',
+  'corporate phone number',
+  'corporate phone no',
+  'corp phone',
+  'company phone',
+  'office phone',
+  'work phone',
+  'work direct phone',
+  'business phone',
+  'landline'
+];
 export const CONTACT_NO_ALIASES = [
   'contact no',
   'contact number',
@@ -295,10 +327,17 @@ export function parseLeadRow(row: Record<string, any>) {
     excludeKeySubstrings: ['email', 'mail', 'company', 'brand', 'file', 'sheet'],
     validator: isValidText
   });
-  const contactNo = extractFromRow(row, CONTACT_NO_ALIASES, {
-    excludeKeySubstrings: ['email', 'mail', 'id', 'name', 'person', 'title', 'company', 'brand', 'source', 'stage', 'status', 'url', 'web', 'link'],
+  const mobilePhone = extractFromRow(row, MOBILE_PHONE_ALIASES, {
+    excludeKeySubstrings: ['corporate', 'corp', 'company', 'office', 'work', 'email', 'mail', 'id', 'name', 'person', 'title', 'brand', 'source', 'stage', 'status', 'url', 'web', 'link'],
     validator: isValidContactNo
   });
+  const corporatePhone = extractFromRow(row, CORPORATE_PHONE_ALIASES, {
+    excludeKeySubstrings: ['mobile', 'cell', 'personal', 'email', 'mail', 'id', 'name', 'person', 'title', 'brand', 'source', 'stage', 'status', 'url', 'web', 'link'],
+    validator: isValidContactNo
+  });
+  const validMobile = isValidContactNo(mobilePhone) ? mobilePhone : '';
+  const validCorporate = isValidContactNo(corporatePhone) ? corporatePhone : '';
+  const contactNo = validMobile || validCorporate || '';
   const email = extractEmailFromRow(row);
   const company = extractFromRow(row, COMPANY_ALIASES, {
     excludeKeySubstrings: ['email', 'mail', 'user', 'owner', 'contact', 'person', 'phone'],
@@ -313,7 +352,9 @@ export function parseLeadRow(row: Record<string, any>) {
     firstName: isValidName(firstName) ? firstName : '',
     lastName: isValidName(lastName) ? lastName : '',
     designation: isValidText(designation) ? designation : '',
-    contactNo: isValidContactNo(contactNo) ? contactNo : '',
+    mobilePhone: validMobile,
+    corporatePhone: validCorporate,
+    contactNo,
     email,
     company: isValidText(company) ? company : '',
     connectDate,
@@ -325,11 +366,23 @@ export function parseLeadRow(row: Record<string, any>) {
 
 export function encodeLeadComments(
   userComments: string | null | undefined,
-  meta: { first_name?: string | null; last_name?: string | null; designation?: string | null; contact_no?: string | null }
+  meta: {
+    first_name?: string | null;
+    last_name?: string | null;
+    designation?: string | null;
+    contact_no?: string | null;
+    mobile_phone?: string | null;
+    corporate_phone?: string | null;
+  }
 ): string {
   const base = (userComments || '').replace(/<!--lead-meta:[\s\S]*?-->/g, '').trim();
+  const validMobile = isValidContactNo(meta.mobile_phone || '') ? (meta.mobile_phone || '') : '';
+  const validCorporate = isValidContactNo(meta.corporate_phone || '') ? (meta.corporate_phone || '') : '';
+  const fallbackContact = isValidContactNo(meta.contact_no || '') ? (meta.contact_no || '') : '';
   const payload = {
-    contact_no: isValidContactNo(meta.contact_no || '') ? (meta.contact_no || '') : '',
+    mobile_phone: validMobile,
+    corporate_phone: validCorporate,
+    contact_no: validMobile || validCorporate || fallbackContact,
     first_name: isValidName(meta.first_name || '') ? (meta.first_name || '') : '',
     last_name: isValidName(meta.last_name || '') ? (meta.last_name || '') : '',
     designation: isValidText(meta.designation || '') ? (meta.designation || '') : ''
@@ -362,8 +415,26 @@ export function enrichLeadRecord(lead: any, metaCache: Record<string, any> = {})
   const lastName = isValidName(rawLastName) ? rawLastName : '';
   const rawDesignation = lead.designation || commentMeta.designation || idMeta?.designation || emailMeta?.designation || '';
   const designation = isValidText(rawDesignation) ? rawDesignation : '';
+
+  const hasExplicitSplit =
+    'mobile_phone' in commentMeta ||
+    'corporate_phone' in commentMeta ||
+    Boolean(lead.mobile_phone || lead.corporate_phone || idMeta?.mobilePhone || idMeta?.mobile_phone || idMeta?.corporatePhone || idMeta?.corporate_phone || emailMeta?.mobilePhone || emailMeta?.mobile_phone || emailMeta?.corporatePhone || emailMeta?.corporate_phone);
+
+  const rawMobile = lead.mobile_phone || commentMeta.mobile_phone || idMeta?.mobilePhone || idMeta?.mobile_phone || emailMeta?.mobilePhone || emailMeta?.mobile_phone || '';
+  const rawCorporate = lead.corporate_phone || commentMeta.corporate_phone || idMeta?.corporatePhone || idMeta?.corporate_phone || emailMeta?.corporatePhone || emailMeta?.corporate_phone || '';
   const rawContactNo = lead.contact_no || commentMeta.contact_no || idMeta?.contactNo || idMeta?.contact_no || emailMeta?.contactNo || emailMeta?.contact_no || '';
-  const contactNo = isValidContactNo(rawContactNo) ? rawContactNo : '';
+
+  let mobilePhone = isValidContactNo(rawMobile) ? rawMobile : '';
+  const corporatePhone = isValidContactNo(rawCorporate) ? rawCorporate : '';
+  const legacyContactNo = isValidContactNo(rawContactNo) ? rawContactNo : '';
+
+  // Legacy records before the mobile/corporate split keep their contact_no visible under Mobile Phone
+  if (!hasExplicitSplit && !mobilePhone && !corporatePhone && legacyContactNo) {
+    mobilePhone = legacyContactNo;
+  }
+
+  const contactNo = mobilePhone || corporatePhone || legacyContactNo;
   const rawCompany = lead.company || idMeta?.company || emailMeta?.company || '';
   const company = isValidText(rawCompany) ? rawCompany : '';
   const connectDate = parseFlexibleDate(lead.connect_date || lead.date_of_connect) || lead.connect_date || lead.date_of_connect || null;
@@ -378,6 +449,8 @@ export function enrichLeadRecord(lead: any, metaCache: Record<string, any> = {})
     first_name: firstName,
     last_name: lastName,
     designation,
+    mobile_phone: mobilePhone,
+    corporate_phone: corporatePhone,
     contact_no: contactNo,
     company
   };

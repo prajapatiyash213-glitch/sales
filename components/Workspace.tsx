@@ -214,6 +214,8 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           l.first_name,
           l.last_name,
           l.designation,
+          l.mobile_phone,
+          l.corporate_phone,
           l.contact_no,
           l.email,
           lCompany,
@@ -514,7 +516,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                       />
                     </th>
                   )}
-                  <th>First Name</th><th>Last Name</th><th>Designation</th><th>Contact No</th>
+                  <th>First Name</th><th>Last Name</th><th>Designation</th><th>Mobile Phone</th><th>Corporate Phone</th>
                   <th>Email</th><th>Company</th><th>Brand</th><th>Ownership</th><th>Lead Date</th><th>Lead Source</th><th>Lead Stage</th>
                   <th>Date of Connect</th><th>Comments</th><th>Follow-up 2 Date</th><th>Comments</th><th>Lead Status</th>
                   {isAdmin && <th style={{ textAlign: 'center', width: 70 }}>Action</th>}
@@ -544,7 +546,8 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     <td>{l.first_name || '—'}</td>
                     <td>{l.last_name || '—'}</td>
                     <td>{l.designation ? <span className="role-tag" style={{ background: '#F1F5F9', color: '#334155', fontSize: 11, padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>{l.designation}</span> : '—'}</td>
-                    <td>{l.contact_no && isValidContactNo(l.contact_no) ? <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>{l.contact_no}</a> : '—'}</td>
+                    <td>{l.mobile_phone && isValidContactNo(l.mobile_phone) ? <a href={`tel:${l.mobile_phone}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>{l.mobile_phone}</a> : '—'}</td>
+                    <td>{l.corporate_phone && isValidContactNo(l.corporate_phone) ? <a href={`tel:${l.corporate_phone}`} onClick={e => e.stopPropagation()} style={{ color: '#0F766E', textDecoration: 'none', fontWeight: 600 }}>{l.corporate_phone}</a> : '—'}</td>
                     <td>{l.email}</td>
                     <td><strong>{displayCompany(l)}</strong></td>
                     <td><strong>{l.brand}</strong></td>
@@ -784,7 +787,8 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
               </div>
               <div className="gc-body">
                 {l.designation && <div className="gc-row"><span className="gc-label">Role:</span> <span>{l.designation}</span></div>}
-                {l.contact_no && isValidContactNo(l.contact_no) && <div className="gc-row"><span className="gc-label">Contact:</span> <a href={`tel:${l.contact_no}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none' }}>{l.contact_no}</a></div>}
+                {l.mobile_phone && isValidContactNo(l.mobile_phone) && <div className="gc-row"><span className="gc-label">Mobile:</span> <a href={`tel:${l.mobile_phone}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none' }}>{l.mobile_phone}</a></div>}
+                {l.corporate_phone && isValidContactNo(l.corporate_phone) && <div className="gc-row"><span className="gc-label">Corporate:</span> <a href={`tel:${l.corporate_phone}`} onClick={e => e.stopPropagation()} style={{ color: '#0F766E', textDecoration: 'none' }}>{l.corporate_phone}</a></div>}
                 <div className="gc-row"><span className="gc-label">Stage:</span> <StagePill stage={l.lead_stage} /></div>
                 <div className="gc-row"><span className="gc-label">Ownership:</span> <span className="owner"><span className="avatar">{initials(nameOf(l.owner_id))}</span>{nameOf(l.owner_id)}</span></div>
                 <div className="gc-row"><span className="gc-label">Lead Date:</span> <span>{fmtDate(l.lead_date)}</span></div>

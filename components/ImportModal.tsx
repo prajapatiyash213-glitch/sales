@@ -19,6 +19,8 @@ interface ParsedLead {
   first_name?: string;
   last_name?: string;
   designation?: string;
+  mobile_phone?: string;
+  corporate_phone?: string;
   contact_no?: string;
   email: string;
   company?: string;
@@ -158,6 +160,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
           const firstName = parsed.firstName;
           const lastName = parsed.lastName;
           const designation = parsed.designation;
+          const mobilePhone = parsed.mobilePhone;
+          const corporatePhone = parsed.corporatePhone;
           const contactNo = parsed.contactNo;
           const email = parsed.email;
           let company = parsed.company;
@@ -186,6 +190,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
             first_name: firstName,
             last_name: lastName,
             designation,
+            mobile_phone: mobilePhone,
+            corporate_phone: corporatePhone,
             contact_no: contactNo,
             email: cleanEmail,
             company,
@@ -250,15 +256,21 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
   const existingPhoneMap = useMemo(() => {
     const map = new Map<string, Lead>();
     (leads || []).forEach(l => {
-      const ph = normalizePhoneForDedupe(l.contact_no);
-      if (ph) map.set(ph, l);
+      [l.mobile_phone, l.corporate_phone, l.contact_no].forEach(val => {
+        const ph = normalizePhoneForDedupe(val);
+        if (ph && !map.has(ph)) map.set(ph, l);
+      });
     });
     return map;
   }, [leads]);
 
   function checkDuplicate(item: ParsedLead, idx: number, all: ParsedLead[]) {
     const em = (item.email || '').trim().toLowerCase();
-    const ph = normalizePhoneForDedupe(item.contact_no);
+    const itemPhones = Array.from(new Set(
+      [item.mobile_phone, item.corporate_phone, item.contact_no]
+        .map(normalizePhoneForDedupe)
+        .filter(Boolean)
+    ));
 
     // 1. Check existing CRM leads by Email
     if (em && existingEmailMap.has(em)) {
@@ -273,17 +285,19 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
       };
     }
 
-    // 2. Check existing CRM leads by Phone Number
-    if (ph && existingPhoneMap.has(ph)) {
-      const hit = existingPhoneMap.get(ph)!;
-      const owner = people.find(p => p.id === hit.owner_id);
-      const ownerName = owner ? (owner.full_name || owner.email) : 'Team Member';
-      return {
-        isDup: true,
-        type: 'phone',
-        badge: `⚠️ Dup Phone (${ownerName})`,
-        reason: `Phone number already exists in CRM (Assigned to ${ownerName}, Company: ${hit.company || '—'})`
-      };
+    // 2. Check existing CRM leads by Mobile or Corporate Phone Number
+    for (const ph of itemPhones) {
+      if (existingPhoneMap.has(ph)) {
+        const hit = existingPhoneMap.get(ph)!;
+        const owner = people.find(p => p.id === hit.owner_id);
+        const ownerName = owner ? (owner.full_name || owner.email) : 'Team Member';
+        return {
+          isDup: true,
+          type: 'phone',
+          badge: `⚠️ Dup Phone (${ownerName})`,
+          reason: `Phone number already exists in CRM (Assigned to ${ownerName}, Company: ${hit.company || '—'})`
+        };
+      }
     }
 
     // 3. Check duplicate within the uploaded sheet itself
@@ -297,8 +311,10 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
           reason: `Repeated email within this file (Matches Row #${i + 1})`
         };
       }
-      const prevPh = normalizePhoneForDedupe(prev.contact_no);
-      if (ph && prevPh && prevPh === ph) {
+      const prevPhones = [prev.mobile_phone, prev.corporate_phone, prev.contact_no]
+        .map(normalizePhoneForDedupe)
+        .filter(Boolean);
+      if (itemPhones.some(ph => prevPhones.includes(ph))) {
         return {
           isDup: true,
           type: 'sheet',
@@ -365,13 +381,17 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
             first_name: l.first_name,
             last_name: l.last_name,
             designation: l.designation,
-            contact_no: l.contact_no
+            mobile_phone: l.mobile_phone,
+            corporate_phone: l.corporate_phone,
+            contact_no: l.mobile_phone || l.corporate_phone || l.contact_no
           });
           return {
             first_name: l.first_name || null,
             last_name: l.last_name || null,
             designation: l.designation || null,
-            contact_no: l.contact_no || null,
+            mobile_phone: l.mobile_phone || null,
+            corporate_phone: l.corporate_phone || null,
+            contact_no: l.mobile_phone || l.corporate_phone || l.contact_no || null,
             email: l.email.trim().toLowerCase(),
             company: l.company || null,
             brand: l.brand,
@@ -388,7 +408,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
 
         let { data: insertedLeads, error } = await supabase.from('leads').insert(insertData).select();
         if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-          const fallbackInsert = insertData.map(({ first_name, last_name, designation, contact_no, company, ...rest }: any) => {
+          const fallbackInsert = insertData.map(({ first_name, last_name, designation, mobile_phone, corporate_phone, contact_no, company, ...rest }: any) => {
             const item: any = { ...rest };
             if (!error.message?.includes('company')) item.company = company;
             return item;
@@ -415,7 +435,9 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
             firstName: p.first_name || '',
             lastName: p.last_name || '',
             designation: p.designation || '',
-            contactNo: p.contact_no || '',
+            mobilePhone: p.mobile_phone || '',
+            corporatePhone: p.corporate_phone || '',
+            contactNo: p.mobile_phone || p.corporate_phone || p.contact_no || '',
             company: p.company || ''
           };
           metaCache[metaKey] = meta;
@@ -507,7 +529,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
               style={{ width: '100%' }}
             />
             <div className="small muted" style={{ marginTop: 8 }}>
-              Supported columns: <b>First Name, Last Name, Designation, Contact No / Corporate Phone, Email, Company, Brand, Ownership, Source, Stage</b>
+              Supported columns: <b>First Name, Last Name, Designation, Mobile Phone, Corporate Phone, Email, Company, Brand, Ownership, Source, Stage</b>
             </div>
           </div>
 
@@ -821,7 +843,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                         <th>Status / Check</th>
                         <th>Name</th>
                         <th>Designation</th>
-                        <th>Contact No</th>
+                        <th>Mobile Phone</th>
+                        <th>Corporate Phone</th>
                         <th>Email</th>
                         <th>Company</th>
                         <th>Brand</th>
@@ -871,7 +894,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                             </td>
                             <td>{fullName || '—'}</td>
                             <td>{item.designation || '—'}</td>
-                            <td>{item.contact_no && isValidContactNo(item.contact_no) ? item.contact_no : '—'}</td>
+                            <td>{item.mobile_phone && isValidContactNo(item.mobile_phone) ? item.mobile_phone : '—'}</td>
+                            <td>{item.corporate_phone && isValidContactNo(item.corporate_phone) ? item.corporate_phone : '—'}</td>
                             <td>{item.email}</td>
                             <td>{item.company || '—'}</td>
                             <td><strong>{displayBrand}</strong></td>

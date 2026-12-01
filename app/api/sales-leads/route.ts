@@ -6,6 +6,8 @@ import {
   decodeLeadComments,
   enrichLeadRecord,
   parseFlexibleDate,
+  MOBILE_PHONE_ALIASES,
+  CORPORATE_PHONE_ALIASES,
   CONTACT_NO_ALIASES,
   FIRST_NAME_ALIASES,
   LAST_NAME_ALIASES,
@@ -76,12 +78,21 @@ export async function POST(req: Request) {
     const firstName = extractFromRow(body, FIRST_NAME_ALIASES) || cleanValue(body.first_name || body.firstName || '');
     const lastName = extractFromRow(body, LAST_NAME_ALIASES) || cleanValue(body.last_name || body.lastName || '');
     const designation = extractFromRow(body, DESIGNATION_ALIASES) || cleanValue(body.designation || body.title || '');
-    const rawContactNo = extractFromRow(body, CONTACT_NO_ALIASES) || cleanValue(
-      body.contact_no || body.contactNo || body['Contact No'] || body['Contact No.'] ||
-      body.corporate_phone || body.corporatePhone || body['Corporate Phone'] ||
-      body.phone || body.mobile || body.work_phone || ''
-    );
-    const contactNo = isValidContactNo(rawContactNo) ? rawContactNo : '';
+    const rawMobilePhone = cleanValue(body.mobile_phone || body.mobilePhone || '') || extractFromRow(body, MOBILE_PHONE_ALIASES, {
+      excludeKeySubstrings: ['corporate', 'corp', 'company', 'office', 'work', 'email', 'mail'],
+      validator: isValidContactNo
+    });
+    const rawCorporatePhone = cleanValue(body.corporate_phone || body.corporatePhone || '') || extractFromRow(body, CORPORATE_PHONE_ALIASES, {
+      excludeKeySubstrings: ['mobile', 'cell', 'personal', 'email', 'mail'],
+      validator: isValidContactNo
+    });
+    const rawContactNo = cleanValue(body.contact_no || body.contactNo || '') || extractFromRow(body, CONTACT_NO_ALIASES, {
+      excludeKeySubstrings: ['email', 'mail'],
+      validator: isValidContactNo
+    });
+    const mobilePhone = isValidContactNo(rawMobilePhone) ? rawMobilePhone : '';
+    const corporatePhone = isValidContactNo(rawCorporatePhone) ? rawCorporatePhone : '';
+    const contactNo = mobilePhone || corporatePhone || (isValidContactNo(rawContactNo) ? rawContactNo : '');
     const company = extractFromRow(body, COMPANY_ALIASES) || cleanValue(body.company || body.company_name || '');
     const userComments = cleanValue(body.comments);
 
@@ -89,6 +100,8 @@ export async function POST(req: Request) {
       first_name: firstName,
       last_name: lastName,
       designation,
+      mobile_phone: mobilePhone,
+      corporate_phone: corporatePhone,
       contact_no: contactNo
     });
 
@@ -96,6 +109,8 @@ export async function POST(req: Request) {
       first_name: firstName,
       last_name: lastName,
       designation,
+      mobile_phone: mobilePhone,
+      corporate_phone: corporatePhone,
       contact_no: contactNo,
       email: cleanEmail,
       company: company,
@@ -126,6 +141,8 @@ export async function POST(req: Request) {
         if (firstName && firstName !== existing.first_name) patch.first_name = firstName;
         if (lastName && lastName !== existing.last_name) patch.last_name = lastName;
         if (designation && designation !== existing.designation) patch.designation = designation;
+        if (mobilePhone && mobilePhone !== existing.mobile_phone) patch.mobile_phone = mobilePhone;
+        if (corporatePhone && corporatePhone !== existing.corporate_phone) patch.corporate_phone = corporatePhone;
         if (contactNo && contactNo !== existing.contact_no) patch.contact_no = contactNo;
         if (company && company !== existing.company) patch.company = company;
         if (payload.brand && payload.brand !== existing.brand) patch.brand = payload.brand;
@@ -148,6 +165,8 @@ export async function POST(req: Request) {
           first_name: patch.first_name || existing.first_name,
           last_name: patch.last_name || existing.last_name,
           designation: patch.designation || existing.designation,
+          mobile_phone: patch.mobile_phone || existing.mobile_phone,
+          corporate_phone: patch.corporate_phone || existing.corporate_phone,
           contact_no: patch.contact_no || existing.contact_no
         });
 
@@ -162,6 +181,8 @@ export async function POST(req: Request) {
             delete fallbackPatch.first_name;
             delete fallbackPatch.last_name;
             delete fallbackPatch.designation;
+            delete fallbackPatch.mobile_phone;
+            delete fallbackPatch.corporate_phone;
             delete fallbackPatch.contact_no;
             if (updateErr.message?.includes('company')) delete fallbackPatch.company;
             if (Object.keys(fallbackPatch).length > 0) {
@@ -183,6 +204,8 @@ export async function POST(req: Request) {
       delete fallbackPayload.first_name;
       delete fallbackPayload.last_name;
       delete fallbackPayload.designation;
+      delete fallbackPayload.mobile_phone;
+      delete fallbackPayload.corporate_phone;
       delete fallbackPayload.contact_no;
       if (error.message?.includes('company')) delete fallbackPayload.company;
       const retry = await supabase.from('leads').insert(fallbackPayload).select().single();
@@ -216,6 +239,8 @@ export async function PATCH(req: Request) {
 
     // Check if patch modifies metadata fields; if so, also encode into comments
     const hasMetaChanges = 'contact_no' in sanitized || 'contactNo' in sanitized ||
+      'mobile_phone' in sanitized || 'mobilePhone' in sanitized ||
+      'corporate_phone' in sanitized || 'corporatePhone' in sanitized ||
       'first_name' in sanitized || 'firstName' in sanitized ||
       'last_name' in sanitized || 'lastName' in sanitized ||
       'designation' in sanitized || 'comments' in sanitized;
@@ -224,27 +249,41 @@ export async function PATCH(req: Request) {
       const { data: curLead } = await supabase.from('leads').select('*').eq('id', id).maybeSingle();
       if (curLead) {
         const decoded = enrichLeadRecord(curLead);
-        const nextFn = (sanitized.first_name !== undefined && sanitized.first_name !== '') ? sanitized.first_name : ((sanitized.firstName !== undefined && sanitized.firstName !== '') ? sanitized.firstName : decoded.first_name);
-        const nextLn = (sanitized.last_name !== undefined && sanitized.last_name !== '') ? sanitized.last_name : ((sanitized.lastName !== undefined && sanitized.lastName !== '') ? sanitized.lastName : decoded.last_name);
-        const nextDes = (sanitized.designation !== undefined && sanitized.designation !== '') ? sanitized.designation : decoded.designation;
-        const nextPh = (sanitized.contact_no !== undefined && sanitized.contact_no !== '') ? sanitized.contact_no : ((sanitized.contactNo !== undefined && sanitized.contactNo !== '') ? sanitized.contactNo : decoded.contact_no);
-        const nextComm = (sanitized.comments !== undefined && sanitized.comments !== '') ? sanitized.comments : decoded.comments;
+        const nextFn = ('first_name' in sanitized) ? cleanValue(sanitized.first_name) : (('firstName' in sanitized) ? cleanValue(sanitized.firstName) : decoded.first_name);
+        const nextLn = ('last_name' in sanitized) ? cleanValue(sanitized.last_name) : (('lastName' in sanitized) ? cleanValue(sanitized.lastName) : decoded.last_name);
+        const nextDes = ('designation' in sanitized) ? cleanValue(sanitized.designation) : decoded.designation;
+        const nextMob = ('mobile_phone' in sanitized) ? cleanValue(sanitized.mobile_phone) : (('mobilePhone' in sanitized) ? cleanValue(sanitized.mobilePhone) : decoded.mobile_phone);
+        const nextCorp = ('corporate_phone' in sanitized) ? cleanValue(sanitized.corporate_phone) : (('corporatePhone' in sanitized) ? cleanValue(sanitized.corporatePhone) : decoded.corporate_phone);
+        const nextPh = nextMob || nextCorp || (('contact_no' in sanitized) ? cleanValue(sanitized.contact_no) : (('contactNo' in sanitized) ? cleanValue(sanitized.contactNo) : decoded.contact_no));
+        const nextComm = ('comments' in sanitized) ? cleanValue(sanitized.comments) : decoded.comments;
 
         sanitized.comments = encodeLeadComments(nextComm, {
           first_name: nextFn,
           last_name: nextLn,
           designation: nextDes,
+          mobile_phone: nextMob,
+          corporate_phone: nextCorp,
           contact_no: nextPh
         });
       }
     }
 
-    let { error } = await supabase.from('leads').update(sanitized).eq('id', id);
+    // Strip camelCase UI keys before hitting Postgres columns
+    const dbPatch: any = { ...sanitized };
+    delete dbPatch.firstName;
+    delete dbPatch.lastName;
+    delete dbPatch.contactNo;
+    delete dbPatch.mobilePhone;
+    delete dbPatch.corporatePhone;
+
+    let { error } = await supabase.from('leads').update(dbPatch).eq('id', id);
     if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-      const fallback = { ...sanitized };
+      const fallback = { ...dbPatch };
       delete fallback.first_name;
       delete fallback.last_name;
       delete fallback.designation;
+      delete fallback.mobile_phone;
+      delete fallback.corporate_phone;
       delete fallback.contact_no;
       if (error.message?.includes('company')) delete fallback.company;
       const retry = await supabase.from('leads').update(fallback).eq('id', id);
