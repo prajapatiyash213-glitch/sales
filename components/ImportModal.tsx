@@ -13,6 +13,7 @@ interface Props {
   people: Profile[];
   reload: () => Promise<void>;
   leads?: Lead[];
+  onImported?: () => void;
 }
 
 interface ParsedLead {
@@ -83,7 +84,7 @@ function normalizeStage(raw: string): string {
   return 'Discovery';
 }
 
-export default function ImportModal({ open, onClose, me, people, reload, leads = [] }: Props) {
+export default function ImportModal({ open, onClose, me, people, reload, leads = [], onImported }: Props) {
   const toast = useToast();
   const isAdmin = me?.role === 'admin';
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -373,6 +374,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
 
       // 2. Process inserts for new leads
       let insertedCount = 0;
+      let insertedLeadIds: string[] = [];
       if (toInsert.length > 0) {
         const insertData = toInsert.filter(l => l.email && EMAIL_REGEX.test(l.email.trim())).map(l => {
           const encodedComments = encodeLeadComments(l.comments, {
@@ -442,6 +444,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
           metaCache[p.email.toLowerCase()] = meta;
         });
 
+        insertedLeadIds = (insertedLeads || []).map((il: any) => il.id).filter(Boolean);
         insertedCount = toInsert.length;
       }
 
@@ -462,23 +465,73 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
         try {
           localStorage.setItem('last_uploaded_sales_lead_file', JSON.stringify(fileInfo));
           setLastUploaded(fileInfo);
+          const listRaw = localStorage.getItem('uploaded_sales_lead_files_v1');
+          const listArr = listRaw ? JSON.parse(listRaw) : [];
+          const nextLocal = [
+            {
+              id: `local-${Date.now()}`,
+              fileName: fileInfo.name,
+              size: fileInfo.size,
+              uploadedAt: fileInfo.uploadedAt,
+              uploadedBy: fileInfo.uploadedBy,
+              uploadedById: me?.id,
+              totalRows: parsed.length,
+              insertedCount,
+              skippedCount,
+              brand: selectedBrand !== 'auto' ? selectedBrand : Array.from(new Set(toInsert.map(x => x.brand))).join(', '),
+              leadSource: selectedSource === 'custom' ? customSource.trim() : (selectedSource !== 'auto' ? selectedSource : Array.from(new Set(toInsert.map(x => x.lead_source))).join(', ')),
+              ownerName: selectedOwnerId !== 'auto' ? (people.find(p => p.id === selectedOwnerId)?.full_name || '') : 'Auto',
+              companies: Array.from(new Set(toInsert.map(x => x.company?.trim()).filter(Boolean) as string[])).slice(0, 15),
+              leadIds: insertedLeadIds
+            },
+            ...(Array.isArray(listArr) ? listArr : [])
+          ];
+          localStorage.setItem('uploaded_sales_lead_files_v1', JSON.stringify(nextLocal.slice(0, 100)));
         } catch (err) {
           console.error('Failed to save uploaded file info:', err);
         }
       }
 
-      // Notification message detailing deduplication results
-      let successMsg = '';
-      if (insertedCount > 0 && skippedCount > 0) {
-        successMsg = `Import completed: ${insertedCount} new leads added. ${skippedCount} existing leads kept 100% untouched.`;
-      } else if (insertedCount > 0) {
-        successMsg = `Import completed: ${insertedCount} new leads added.`;
-      } else {
-        successMsg = `All ${skippedCount} leads already exist in CRM. Existing data kept 100% untouched.`;
+      // Persist file & manifest in Supabase Storage so all admins see it under the Files tab
+      try {
+        const fd = new FormData();
+        if (file) fd.append('file', file);
+        const brandsSummary = Array.from(new Set((toInsert.length ? toInsert : parsed).map(x => selectedBrand !== 'auto' ? selectedBrand : x.brand).filter(Boolean)));
+        const sourcesSummary = Array.from(new Set((toInsert.length ? toInsert : parsed).map(x => selectedSource === 'custom' ? customSource.trim() : (selectedSource !== 'auto' ? selectedSource : x.lead_source)).filter(Boolean)));
+        const ownerSummary = selectedOwnerId !== 'auto'
+          ? (people.find(p => p.id === selectedOwnerId)?.full_name || people.find(p => p.id === selectedOwnerId)?.email || 'Assigned')
+          : Array.from(new Set((toInsert.length ? toInsert : parsed).map(x => x.owner_name).filter(Boolean))).slice(0, 3).join(', ');
+        const companiesList = Array.from(new Set((toInsert.length ? toInsert : parsed).map(x => x.company?.trim()).filter(Boolean) as string[]));
+
+        fd.append('metadata', JSON.stringify({
+          fileName: file?.name || 'leads_imported.xlsx',
+          size: file?.size || 0,
+          uploadedAt: fileInfo.uploadedAt,
+          uploadedBy: me?.full_name || me?.email || 'Admin',
+          uploadedById: me?.id,
+          totalRows: parsed.length,
+          insertedCount,
+          skippedCount,
+          brand: brandsSummary.join(', '),
+          leadSource: sourcesSummary.join(', '),
+          ownerName: ownerSummary,
+          companies: companiesList.slice(0, 20),
+          leadIds: insertedLeadIds
+        }));
+        await fetch('/api/import-files', { method: 'POST', body: fd });
+      } catch (persistErr) {
+        console.warn('Could not persist file manifest to server:', persistErr);
       }
 
-      toast.show(successMsg);
+      toast.show(
+        insertedCount > 0 && skippedCount > 0
+          ? `Import completed: ${insertedCount} new leads added. ${skippedCount} duplicate leads prevented and kept untouched.`
+          : insertedCount > 0
+          ? `Import completed: ${insertedCount} new leads added.`
+          : `All ${skippedCount} leads already exist in CRM. Existing data kept 100% untouched.`
+      );
       await reload();
+      if (onImported) onImported();
       setBusy(false);
       onClose();
     } catch (err) {

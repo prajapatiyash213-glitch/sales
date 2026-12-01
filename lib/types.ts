@@ -30,8 +30,28 @@ export interface Lead {
   followup2_date: string | null;
   followup2_comments: string | null;
   lead_status: string;
+  created_by?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ImportFileRecord {
+  id: string;
+  fileName: string;
+  size: number;
+  uploadedAt: string;
+  uploadedBy: string;
+  uploadedById?: string;
+  totalRows: number;
+  insertedCount: number;
+  skippedCount?: number;
+  brand?: string;
+  leadSource?: string;
+  ownerName?: string;
+  companies?: string[];
+  leadIds?: string[];
+  storagePath?: string;
+  isHistorical?: boolean;
 }
 
 export interface Activity {

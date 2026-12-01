@@ -6,9 +6,16 @@ import Workspace from './Workspace';
 import TeamView from './TeamView';
 import ActivityView from './ActivityView';
 import MembersView from './MembersView';
+import FilesView from './FilesView';
 
-type Tab = 'leads' | 'team' | 'activity' | 'members';
-const TABS: [Tab, string][] = [['leads', 'Leads'], ['team', 'Team'], ['activity', 'Activity log'], ['members', 'Members']];
+type Tab = 'leads' | 'team' | 'activity' | 'members' | 'files';
+const TABS: [Tab, string][] = [
+  ['leads', 'Leads'],
+  ['team', 'Team'],
+  ['activity', 'Activity log'],
+  ['members', 'Members'],
+  ['files', 'Files'],
+];
 
 export default function AdminShell({ me, people }: { me: Profile; people: Profile[] }) {
   const { leads, loading, error, reload } = useLeads();
@@ -61,6 +68,7 @@ export default function AdminShell({ me, people }: { me: Profile; people: Profil
       )}
       {tab === 'activity' && <ActivityView people={people} />}
       {tab === 'members' && <MembersView people={people} me={me} leads={leads} />}
+      {tab === 'files' && <FilesView leads={leads} people={people} me={me} reload={reload} />}
     </>
   );
 }
