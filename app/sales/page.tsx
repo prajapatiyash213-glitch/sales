@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function SalesPage() {
   const me = await requireProfile();
-  if (me.role === 'admin') redirect('/admin');
+  if (me.role === 'admin' || me.role === 'manager') redirect('/admin');
 
   let people: Profile[] = [me];
   try {

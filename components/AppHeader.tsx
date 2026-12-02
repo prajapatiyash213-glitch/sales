@@ -20,7 +20,7 @@ export default function AppHeader({ profile }: { profile: Profile }) {
         <div className="me">
           <span className="avatar">{initials(displayName)}</span>
           <span className="name">{displayName}</span>
-          <span className={`role-tag ${profile.role}`}>{profile.role === 'admin' ? 'Admin' : 'Sales'}</span>
+          <span className={`role-tag ${profile.role}`}>{profile.role === 'admin' ? 'Admin' : profile.role === 'manager' ? 'Manager' : 'Sales'}</span>
           <form action="/auth/signout" method="post">
             <button className="btn logout-btn" type="submit">Log out</button>
           </form>

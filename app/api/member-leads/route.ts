@@ -33,9 +33,13 @@ async function getAuthenticatedScope() {
     ? (user.user_metadata.allowed_companies as string[]).map(c => String(c).trim().toLowerCase()).filter(Boolean)
     : [];
 
+  const isAdmin = profile.role === 'admin';
+  const isManager = !isAdmin && (profile.role === 'manager' || user.user_metadata?.app_role === 'manager');
+
   return {
     userId: user.id,
-    isAdmin: profile.role === 'admin',
+    isAdmin,
+    isManager,
     allowedMemberSet: new Set([user.id, ...allowedMemberIds]),
     allowedCompanySet: new Set(allowedCompanies),
   };
@@ -45,14 +49,14 @@ function canAccessLead(
   lead: { owner_id?: string | null; company?: string | null },
   scope: NonNullable<Awaited<ReturnType<typeof getAuthenticatedScope>>>
 ) {
-  if (scope.isAdmin) return true;
+  if (scope.isAdmin || scope.isManager) return true;
   if (lead.owner_id && scope.allowedMemberSet.has(lead.owner_id)) return true;
   const comp = (lead.company || '').trim().toLowerCase();
   if (comp && scope.allowedCompanySet.has(comp)) return true;
   return false;
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const scope = await getAuthenticatedScope();
     if (!scope) {
@@ -60,6 +64,20 @@ export async function GET() {
     }
 
     const admin = getAdminClient();
+    const { searchParams } = new URL(req.url);
+    const resource = searchParams.get('resource');
+
+    if (resource === 'activity') {
+      if (!scope.isAdmin && !scope.isManager) {
+        return NextResponse.json({ error: 'Manager or Admin access required' }, { status: 403 });
+      }
+      const actor = searchParams.get('actor');
+      let query = admin.from('lead_activity').select('*').order('created_at', { ascending: false }).limit(200);
+      if (actor && actor !== 'all') query = query.eq('actor_id', actor);
+      const { data, error } = await query;
+      if (error) throw error;
+      return NextResponse.json({ items: data || [] });
+    }
     const all: any[] = [];
     const PAGE = 1000;
     for (let from = 0; ; from += PAGE) {
@@ -113,9 +131,9 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: 'Forbidden: no access to this lead' }, { status: 403 });
     }
 
-    // Non-admins cannot reassign ownership
+    // Only Admins & Managers can reassign ownership
     const safePatch: any = { ...patch };
-    if (!scope.isAdmin) {
+    if (!scope.isAdmin && !scope.isManager) {
       delete safePatch.owner_id;
     }
 
@@ -144,6 +162,81 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ success: true, lead: updated });
   } catch (err: any) {
     console.error('[API /api/member-leads PATCH Error]:', err);
+    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500 });
+  }
+}
+
+function stripFallbackColumns(row: Record<string, any>, errMessage?: string) {
+  const copy = { ...row };
+  delete copy.first_name;
+  delete copy.last_name;
+  delete copy.designation;
+  delete copy.mobile_phone;
+  delete copy.corporate_phone;
+  delete copy.contact_no;
+  if (errMessage?.includes('company')) delete copy.company;
+  return copy;
+}
+
+export async function POST(req: Request) {
+  try {
+    const scope = await getAuthenticatedScope();
+    if (!scope) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!scope.isAdmin && !scope.isManager) {
+      return NextResponse.json({ error: 'Manager or Admin access required' }, { status: 403 });
+    }
+
+    const body = await req.json();
+    const admin = getAdminClient();
+
+    if (body.action === 'bulk_transfer') {
+      const ids: string[] = Array.isArray(body.ids) ? body.ids : [];
+      const ownerId: string = body.owner_id;
+      if (!ids.length || !ownerId) {
+        return NextResponse.json({ error: 'ids and owner_id are required' }, { status: 400 });
+      }
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        const { error } = await admin.from('leads').update({ owner_id: ownerId }).in('id', chunk);
+        if (error) throw error;
+      }
+      return NextResponse.json({ success: true, count: ids.length });
+    }
+
+    if (body.action === 'create_lead') {
+      const payload = body.payload || {};
+      let { data, error } = await admin.from('leads').insert(payload).select().maybeSingle();
+      if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
+        const fallback = stripFallbackColumns(payload, error.message);
+        const retry = await admin.from('leads').insert(fallback).select().maybeSingle();
+        error = retry.error;
+        data = retry.data;
+      }
+      if (error) throw error;
+      return NextResponse.json({ success: true, lead: data });
+    }
+
+    if (body.action === 'import_leads') {
+      const rows: any[] = Array.isArray(body.rows) ? body.rows : [];
+      if (!rows.length) {
+        return NextResponse.json({ success: true, leads: [] });
+      }
+      let { data, error } = await admin.from('leads').insert(rows).select();
+      if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
+        const fallbackRows = rows.map(r => stripFallbackColumns(r, error?.message));
+        const retry = await admin.from('leads').insert(fallbackRows).select();
+        error = retry.error;
+        data = retry.data;
+      }
+      if (error) throw error;
+      return NextResponse.json({ success: true, leads: data || [] });
+    }
+
+    return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
+  } catch (err: any) {
+    console.error('[API /api/member-leads POST Error]:', err);
     return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500 });
   }
 }

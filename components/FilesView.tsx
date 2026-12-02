@@ -10,12 +10,14 @@ interface Props {
   leads: Lead[];
   people: Profile[];
   me: Profile;
+  isAdmin?: boolean;
   reload: () => Promise<void>;
 }
 
 const DISMISSED_HIST_KEY = 'dismissed_historical_import_batches_v1';
 
-export default function FilesView({ leads, people, me, reload }: Props) {
+export default function FilesView({ leads, people, me, isAdmin: isAdminProp, reload }: Props) {
+  const isAdmin = isAdminProp ?? me.role === 'admin';
   const supabase = useMemo(() => createClient(), []);
   const toast = useToast();
   const [serverFiles, setServerFiles] = useState<ImportFileRecord[]>([]);
@@ -447,14 +449,16 @@ export default function FilesView({ leads, people, me, reload }: Props) {
                             ⬇️ Download
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="btn danger"
-                          style={{ padding: '5px 10px', fontSize: 12 }}
-                          onClick={() => setDeleteTarget(f)}
-                        >
-                          🗑️ Remove
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="btn danger"
+                            style={{ padding: '5px 10px', fontSize: 12 }}
+                            onClick={() => setDeleteTarget(f)}
+                          >
+                            🗑️ Remove
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

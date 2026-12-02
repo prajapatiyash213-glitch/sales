@@ -18,17 +18,18 @@ interface Props {
   me: Profile;
   people: Profile[];
   isAdmin: boolean;
+  isManager?: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function blank(me: Profile, people: Profile[], isAdmin: boolean): Form {
-  const firstMember = people.find(p => p.role === 'member' && p.active);
+function blank(me: Profile, people: Profile[], canManage: boolean): Form {
+  const firstMember = people.find(p => (p.role === 'member' || p.role === 'manager') && p.active);
   return {
     first_name: '', last_name: '', designation: '', mobile_phone: '', corporate_phone: '',
-    email: '', company: '', brand: BRANDS[0], owner_id: isAdmin ? (firstMember?.id ?? me.id) : me.id,
+    email: '', company: '', brand: BRANDS[0], owner_id: canManage ? (firstMember?.id ?? me.id) : me.id,
     lead_date: today(), lead_source: SOURCES[0], lead_stage: 'Discovery',
     connect_date: '', comments: '', followup2_date: '', followup2_comments: '', lead_status: 'New'
   };
@@ -83,9 +84,10 @@ function fromLead(l: Lead): Form {
   };
 }
 
-export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, onSaved }: Props) {
+export default function LeadEditor({ open, lead, me, people, isAdmin, isManager = false, onClose, onSaved }: Props) {
+  const canManage = isAdmin || isManager || me.role === 'manager';
   const supabase = useMemo(() => createClient(), []);
-  const [f, setF] = useState<Form>(() => blank(me, people, isAdmin));
+  const [f, setF] = useState<Form>(() => blank(me, people, canManage));
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
   const [dup, setDup] = useState<string | null>(null);
   const [dupAck, setDupAck] = useState(false);
@@ -98,7 +100,7 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
 
   useEffect(() => {
     if (!open) return;
-    setF(lead ? fromLead(lead) : blank(me, people, isAdmin));
+    setF(lead ? fromLead(lead) : blank(me, people, canManage));
     setErrors({}); setDup(null); setDupAck(false); setSaveError(''); setHistory([]);
     const t = setTimeout(() => emailRef.current?.focus(), 60);
     if (lead) {
@@ -224,7 +226,7 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
       email,
       company: effectiveCompany || null,
       brand: effectiveBrand,
-      owner_id: isAdmin ? f.owner_id : (targetLead ? targetLead.owner_id : me.id),
+      owner_id: canManage ? f.owner_id : (targetLead ? targetLead.owner_id : me.id),
       lead_date: effectiveLeadDate,
       lead_source: effectiveLeadSource,
       lead_stage: effectiveLeadStage,
@@ -238,22 +240,26 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
     let savedLead: any = null;
     let error: any = null;
 
-    if (!isAdmin && targetLead && targetLead.owner_id !== me.id) {
-      // Editing a shared lead owned by another member/company — save via authenticated server endpoint
+    if (!isAdmin && ((targetLead && targetLead.owner_id !== me.id) || isManager || me.role === 'manager')) {
+      // Saving shared/team lead as member or manager — save via authenticated server endpoint
       try {
         const res = await fetch('/api/member-leads', {
-          method: 'PATCH',
+          method: targetLead ? 'PATCH' : 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: targetLead.id, patch: payload })
+          body: JSON.stringify(
+            targetLead
+              ? { id: targetLead.id, patch: payload }
+              : { action: 'create_lead', payload }
+          )
         });
         const resData = await res.json();
         if (!res.ok) {
-          error = { message: resData?.error || 'Could not save shared lead' };
+          error = { message: resData?.error || 'Could not save lead' };
         } else {
           savedLead = resData.lead;
         }
       } catch (err: any) {
-        error = { message: err?.message || 'Could not save shared lead' };
+        error = { message: err?.message || 'Could not save lead' };
       }
     } else {
       const res = targetLead
@@ -310,7 +316,7 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
       return;
     }
     
-    const isReallocation = targetLead && isAdmin && targetLead.owner_id !== f.owner_id;
+    const isReallocation = targetLead && canManage && targetLead.owner_id !== f.owner_id;
     const newOwnerName = people.find(p => p.id === f.owner_id)?.full_name || 'sales member';
     const msg = wasExistingDuplicate
       ? `Existing lead found for ${email} — updated with the latest details.`
@@ -385,8 +391,8 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, onClose, o
             </div>
             <div className="grid2">
               <label className="f">Ownership
-                <select value={f.owner_id} disabled={!isAdmin} onChange={e => set('owner_id', e.target.value)}>
-                  {(isAdmin ? owners : [me]).map(p => (
+                <select value={f.owner_id} disabled={!canManage} onChange={e => set('owner_id', e.target.value)}>
+                  {(canManage ? owners : [me]).map(p => (
                     <option key={p.id} value={p.id}>{formatMemberName(p)}</option>
                   ))}
                 </select>

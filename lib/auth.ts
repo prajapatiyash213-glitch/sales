@@ -2,7 +2,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createClient } from './supabase/server';
-import type { Profile } from './types';
+import type { Profile, Role } from './types';
 
 export async function requireProfile(): Promise<Profile> {
   const isPlaceholder =
@@ -26,8 +26,16 @@ export async function requireProfile(): Promise<Profile> {
     }
     redirect('/login?error=inactive');
   }
+  const effectiveRole: Role =
+    profile.role === 'admin'
+      ? 'admin'
+      : user.user_metadata?.app_role === 'manager'
+      ? 'manager'
+      : 'member';
+
   return {
     ...profile,
+    role: effectiveRole,
     allowed_member_ids: (user.user_metadata?.allowed_member_ids as string[]) || [],
     allowed_companies: (user.user_metadata?.allowed_companies as string[]) || []
   } as Profile;

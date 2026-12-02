@@ -16,20 +16,25 @@ const DEMO_PEOPLE: Profile[] = [
 
 export default async function AdminPage() {
   const me = await requireProfile();
-  if (me.role !== 'admin') redirect('/sales');
+  if (me.role !== 'admin' && me.role !== 'manager') redirect('/sales');
 
   const admin = createAdminClient();
   const [{ data: profilesData }, usersResult] = await Promise.all([
-    createClient().from('profiles').select('*').order('full_name'),
+    admin.from('profiles').select('*').order('full_name'),
     admin.auth.admin.listUsers({ perPage: 100 }).catch(() => ({ data: { users: [] } }))
   ]);
 
   const metaMap = new Map((usersResult?.data?.users || []).map(u => [u.id, u.user_metadata || {}]));
-  const people: Profile[] = ((profilesData as Profile[]) ?? [me]).map(p => ({
-    ...p,
-    allowed_member_ids: (metaMap.get(p.id)?.allowed_member_ids as string[]) || [],
-    allowed_companies: (metaMap.get(p.id)?.allowed_companies as string[]) || []
-  }));
+  const people: Profile[] = ((profilesData as Profile[]) ?? [me]).map(p => {
+    const meta = metaMap.get(p.id) || {};
+    const effectiveRole = p.role === 'admin' ? 'admin' : (meta.app_role === 'manager' ? 'manager' : 'member');
+    return {
+      ...p,
+      role: effectiveRole,
+      allowed_member_ids: (meta.allowed_member_ids as string[]) || [],
+      allowed_companies: (meta.allowed_companies as string[]) || []
+    };
+  });
 
   return (
     <>

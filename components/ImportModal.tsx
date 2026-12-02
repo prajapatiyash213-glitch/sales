@@ -87,6 +87,7 @@ function normalizeStage(raw: string): string {
 export default function ImportModal({ open, onClose, me, people, reload, leads = [], onImported }: Props) {
   const toast = useToast();
   const isAdmin = me?.role === 'admin';
+  const isManager = me?.role === 'manager';
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [parsed, setParsed] = useState<ParsedLead[]>([]);
@@ -398,16 +399,35 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
           };
         });
 
-        let { data: insertedLeads, error } = await supabase.from('leads').insert(insertData).select();
-        if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-          const fallbackInsert = insertData.map(({ first_name, last_name, designation, mobile_phone, corporate_phone, contact_no, company, ...rest }: any) => {
-            const item: any = { ...rest };
-            if (!error.message?.includes('company')) item.company = company;
-            return item;
+        let insertedLeads: any[] | null = null;
+        let error: any = null;
+
+        if (!isAdmin && isManager) {
+          const res = await fetch('/api/member-leads', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'import_leads', rows: insertData })
           });
-          const retry = await supabase.from('leads').insert(fallbackInsert).select();
-          error = retry.error;
-          insertedLeads = retry.data;
+          const resJson = await res.json();
+          if (!res.ok) {
+            error = { message: resJson?.error || 'Could not import leads' };
+          } else {
+            insertedLeads = resJson.leads || [];
+          }
+        } else {
+          const firstTry = await supabase.from('leads').insert(insertData).select();
+          insertedLeads = firstTry.data;
+          error = firstTry.error;
+          if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
+            const fallbackInsert = insertData.map(({ first_name, last_name, designation, mobile_phone, corporate_phone, contact_no, company, ...rest }: any) => {
+              const item: any = { ...rest };
+              if (!error.message?.includes('company')) item.company = company;
+              return item;
+            });
+            const retry = await supabase.from('leads').insert(fallbackInsert).select();
+            error = retry.error;
+            insertedLeads = retry.data;
+          }
         }
 
         if (error) {
@@ -702,11 +722,11 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                     fontWeight: 600,
                     padding: '2px 8px',
                     borderRadius: 999,
-                    background: isAdmin ? '#E0F2FE' : '#F1F5F9',
-                    color: isAdmin ? '#0369A1' : '#64748B'
+                    background: isAdmin ? '#E0F2FE' : isManager ? '#F3E8FF' : '#F1F5F9',
+                    color: isAdmin ? '#0369A1' : isManager ? '#6B21A8' : '#64748B'
                   }}
                 >
-                  {isAdmin ? '🛡️ Admin Access' : 'User Access'}
+                  {isAdmin ? '🛡️ Admin Access' : isManager ? '🗂️ Manager Access' : 'User Access'}
                 </span>
               </div>
             )}
@@ -775,7 +795,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                         <option value="auto">⚡ Auto (Keep from file or assign to me)</option>
                         {people.map(p => (
                           <option key={p.id} value={p.id}>
-                            {p.full_name || p.email} ({p.role === 'admin' ? 'Admin' : 'Sales'})
+                            {p.full_name || p.email} ({p.role === 'admin' ? 'Admin' : p.role === 'manager' ? 'Manager' : 'Sales'})
                           </option>
                         ))}
                       </select>

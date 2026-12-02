@@ -17,6 +17,7 @@ interface Props {
   me: Profile;
   people: Profile[];
   isAdmin: boolean;
+  isManager?: boolean;
   initialOwner?: string;
   initialAttendedOnly?: boolean;
   initialStatus?: string;
@@ -44,7 +45,8 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`status ${statusClass(norm)}`}>{norm}</span>;
 }
 
-export default function Workspace({ leads, loading, error, reload, me, people, isAdmin, initialOwner, initialAttendedOnly, initialStatus }: Props) {
+export default function Workspace({ leads, loading, error, reload, me, people, isAdmin, isManager = false, initialOwner, initialAttendedOnly, initialStatus }: Props) {
+  const canManage = isAdmin || Boolean(isManager) || me.role === 'manager';
   const supabase = useMemo(() => createClient(), []);
   const toast = useToast();
   const [view, setView] = useState<'table' | 'grid'>('table');
@@ -72,17 +74,27 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
   const [transferTargetOwner, setTransferTargetOwner] = useState<string>('');
 
   const handleBulkTransferIds = async (idsArray: string[], targetOwnerId: string, label: string) => {
-    if (!isAdmin || idsArray.length === 0 || !targetOwnerId) return;
+    if (!canManage || idsArray.length === 0 || !targetOwnerId) return;
     const targetName = formatMemberName(people.find(p => p.id === targetOwnerId), 'selected member');
     if (!confirm(`Transfer ${idsArray.length} ${idsArray.length === 1 ? 'lead' : 'leads'} (${label}) to ${targetName}?`)) {
       return;
     }
     setTransferring(true);
     try {
-      for (let i = 0; i < idsArray.length; i += 100) {
-        const chunk = idsArray.slice(i, i + 100);
-        const { error } = await supabase.from('leads').update({ owner_id: targetOwnerId }).in('id', chunk);
-        if (error) throw error;
+      if (!isAdmin && canManage) {
+        const res = await fetch('/api/member-leads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'bulk_transfer', ids: idsArray, owner_id: targetOwnerId })
+        });
+        const resJson = await res.json();
+        if (!res.ok) throw new Error(resJson?.error || 'Could not transfer leads');
+      } else {
+        for (let i = 0; i < idsArray.length; i += 100) {
+          const chunk = idsArray.slice(i, i + 100);
+          const { error } = await supabase.from('leads').update({ owner_id: targetOwnerId }).in('id', chunk);
+          if (error) throw error;
+        }
       }
       toast.show(`Successfully transferred ${idsArray.length} leads to ${targetName}.`);
       setSelectedLeadIds(new Set());
@@ -170,7 +182,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
     const p = people.find(item => item.id === id) ?? (id === me.id ? me : null);
     return formatMemberName(p, 'Unknown');
   };
-  const members = people.filter(p => p.role === 'member' || leads.some(l => l.owner_id === p.id));
+  const members = people.filter(p => p.role === 'member' || p.role === 'manager' || leads.some(l => l.owner_id === p.id));
 
   const companies = useMemo(() => {
     const set = new Set<string>();
@@ -215,10 +227,10 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
   };
 
   // Leads scoped by owner filter:
-  // - Admins see all leads or filter by owner
+  // - Admins and Managers see all leads or filter by owner
   // - Sales members see their own leads + leads of allowed_member_ids + leads of allowed_companies
   const scoped = useMemo(() => {
-    if (isAdmin) {
+    if (canManage) {
       return leads.filter(l => owner === 'all' || l.owner_id === owner);
     }
     const myAllowed = new Set([me.id, ...(me.allowed_member_ids || [])]);
@@ -229,7 +241,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
     });
     if (owner === 'all') return accessible;
     return accessible.filter(l => l.owner_id === owner);
-  }, [leads, owner, isAdmin, me.id, me.allowed_member_ids, me.allowed_companies]);
+  }, [leads, owner, canManage, me.id, me.allowed_member_ids, me.allowed_companies]);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -274,7 +286,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
   const openLead = (lead: Lead | null) => setEditor({ open: true, lead });
 
   const hasSharedScope = Boolean((me.allowed_member_ids && me.allowed_member_ids.length > 0) || (me.allowed_companies && me.allowed_companies.length > 0));
-  const title = isAdmin
+  const title = canManage
     ? (owner === 'all' ? 'Whole team pipeline' : `${nameOf(owner)}\u2019s pipeline`)
     : (hasSharedScope
         ? (owner === 'all' ? 'Shared team pipeline' : (owner === me.id ? 'My pipeline' : `${nameOf(owner)}\u2019s pipeline`))
@@ -361,11 +373,11 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           <option value="all">All designations ({designations.length})</option>
           {designations.map(d => <option key={d} value={d}>{d}</option>)}
         </select>
-        {(isAdmin || hasSharedScope) && (
+        {(canManage || hasSharedScope) && (
           <select value={owner} onChange={e => setOwner(e.target.value)} aria-label="Filter by owner">
-            <option value="all">{isAdmin ? 'All members' : 'All accessible leads'}</option>
-            {!isAdmin && <option value={me.id}>My leads only</option>}
-            {isAdmin ? (
+            <option value="all">{canManage ? 'All members' : 'All accessible leads'}</option>
+            {!canManage && <option value={me.id}>My leads only</option>}
+            {canManage ? (
               members.map(m => <option key={m.id} value={m.id}>{nameOf(m.id)}</option>)
             ) : (
               (me.allowed_member_ids || []).map(id => <option key={id} value={id}>{nameOf(id)}&apos;s leads</option>)
@@ -423,8 +435,8 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
             {attendedOnly ? `Download Attended (${filtered.length})` : 'Export CSV'}
           </button>
         )}
-        {isAdmin && <button className="btn" onClick={() => setImportOpen(true)}>📥 Import Excel / CSV</button>}
-        {isAdmin && (
+        {canManage && <button className="btn" onClick={() => setImportOpen(true)}>📥 Import Excel / CSV</button>}
+        {canManage && (
           <button
             type="button"
             className="btn"
@@ -491,8 +503,8 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
         </div></div>
       ) : (
         <>
-          {/* Admin Multi-Select Bulk Action Bar */}
-          {isAdmin && selectedLeadIds.size > 0 && (
+          {/* Admin & Manager Multi-Select Bulk Action Bar */}
+          {canManage && selectedLeadIds.size > 0 && (
             <div style={{
               background: '#F8FAFC',
               border: '1.5px solid #CBD5E1',
@@ -513,7 +525,9 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     {selectedLeadIds.size} {selectedLeadIds.size === 1 ? 'lead' : 'leads'} selected
                   </div>
                   <div style={{ fontSize: 11, color: '#64748B' }}>
-                    Transfer selected leads to a team member or delete them together.
+                    {isAdmin
+                      ? 'Transfer selected leads to a team member or delete them together.'
+                      : 'Transfer selected leads to a team member.'}
                   </div>
                 </div>
               </div>
@@ -554,24 +568,26 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                 >
                   Deselect All
                 </button>
-                <button
-                  type="button"
-                  className="btn danger"
-                  disabled={transferring}
-                  style={{
-                    background: '#DC2626',
-                    color: '#FFFFFF',
-                    fontWeight: 800,
-                    fontSize: 12,
-                    padding: '8px 16px',
-                    borderRadius: 8,
-                    border: 'none',
-                    cursor: 'pointer'
-                  }}
-                  onClick={handleBulkDelete}
-                >
-                  🗑️ Delete ({selectedLeadIds.size})
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="btn danger"
+                    disabled={transferring}
+                    style={{
+                      background: '#DC2626',
+                      color: '#FFFFFF',
+                      fontWeight: 800,
+                      fontSize: 12,
+                      padding: '8px 16px',
+                      borderRadius: 8,
+                      border: 'none',
+                      cursor: 'pointer'
+                    }}
+                    onClick={handleBulkDelete}
+                  >
+                    🗑️ Delete ({selectedLeadIds.size})
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -581,7 +597,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
               <div className="table-wrap leads">
               <table>
                 <thead><tr>
-                  {isAdmin && (
+                  {canManage && (
                     <th style={{ width: 38, textAlign: 'center' }}>
                       <input
                         type="checkbox"
@@ -607,7 +623,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                 <tbody>
                   {filtered.map(l => (
                     <tr key={l.id} tabIndex={0} onClick={() => openLead(l)} onKeyDown={e => { if (e.key === 'Enter') openLead(l); }} style={selectedLeadIds.has(l.id) ? { background: '#FEF2F2' } : {}}>
-                      {isAdmin && (
+                      {canManage && (
                         <td style={{ textAlign: 'center' }} onClick={e => e.stopPropagation()}>
                           <input
                             type="checkbox"
@@ -635,7 +651,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     <td><strong>{displayCompany(l)}</strong></td>
                     <td><strong>{l.brand}</strong></td>
                     <td>
-                      {isAdmin ? (
+                      {canManage ? (
                         <select
                           value={l.owner_id}
                           onClick={e => e.stopPropagation()}
@@ -644,9 +660,21 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                             const newOwnerId = e.target.value;
                             if (newOwnerId === l.owner_id) return;
                             const newName = nameOf(newOwnerId);
-                            const { error } = await supabase.from('leads').update({ owner_id: newOwnerId }).eq('id', l.id);
-                            if (error) {
-                              toast.show(`Could not reallocate lead: ${error.message}`);
+                            let errMessage = '';
+                            if (!isAdmin && canManage) {
+                              const res = await fetch('/api/member-leads', {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ id: l.id, patch: { owner_id: newOwnerId } })
+                              });
+                              const resJson = await res.json();
+                              if (!res.ok) errMessage = resJson?.error || 'Could not reallocate lead';
+                            } else {
+                              const { error } = await supabase.from('leads').update({ owner_id: newOwnerId }).eq('id', l.id);
+                              if (error) errMessage = error.message;
+                            }
+                            if (errMessage) {
+                              toast.show(`Could not reallocate lead: ${errMessage}`);
                             } else {
                               toast.show(`Lead allotted to ${newName}`);
                               reload();
@@ -734,7 +762,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
               <button key={l.id} className="card" onClick={() => openLead(l)}>
                 <div className="card-top">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {isAdmin && (
+                    {canManage && (
                       <span onClick={e => e.stopPropagation()}>
                         <input
                           type="checkbox"
@@ -805,7 +833,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
             <div key={l.id} className="grid-card" tabIndex={0} onClick={() => openLead(l)} onKeyDown={e => { if (e.key === 'Enter') openLead(l); }}>
               <div className="gc-head">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {isAdmin && (
+                  {canManage && (
                     <span onClick={e => e.stopPropagation()}>
                       <input
                         type="checkbox"
@@ -892,6 +920,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
         me={me}
         people={people.length ? people : [me]}
         isAdmin={isAdmin}
+        isManager={Boolean(isManager) || me.role === 'manager'}
         onClose={() => setEditor(e => ({ ...e, open: false }))}
         onSaved={msg => { toast.show(msg); reload(); }}
       />
@@ -904,7 +933,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
         leads={leads}
       />
 
-      {companyTransferOpen && isAdmin && (() => {
+      {companyTransferOpen && canManage && (() => {
         const companyStats = new Map<string, Lead[]>();
         leads.forEach(l => {
           const c = displayCompany(l);
@@ -975,7 +1004,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13, background: '#FFFFFF' }}
                   >
                     {members.map(m => (
-                      <option key={m.id} value={m.id}>{nameOf(m.id)} ({m.role === 'admin' ? 'Admin' : 'Sales'})</option>
+                      <option key={m.id} value={m.id}>{nameOf(m.id)} ({m.role === 'admin' ? 'Admin' : m.role === 'manager' ? 'Manager' : 'Sales'})</option>
                     ))}
                   </select>
                 </div>

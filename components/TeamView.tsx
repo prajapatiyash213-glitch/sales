@@ -22,7 +22,7 @@ export default function TeamView({
   people: Profile[];
   onOpenMember: (id: string, opts?: { attendedOnly?: boolean; status?: string }) => void;
 }) {
-  const owners = people.filter(p => (p.role === 'member' && p.active) || leads.some(l => l.owner_id === p.id));
+  const owners = people.filter(p => ((p.role === 'member' || p.role === 'manager') && p.active) || leads.some(l => l.owner_id === p.id));
   return (
     <>
       <div className="strip-head"><h2>Team performance</h2><span className="hint">Tap a member to see their leads</span></div>
@@ -38,6 +38,7 @@ export default function TeamView({
               <div className="tm-head">
                 <span className="avatar">{initials(name)}</span>
                 <strong>{name}</strong>
+                {m.role === 'manager' && <span className="role-tag manager">Manager</span>}
                 {!m.active && <span className="role-tag">Inactive</span>}
               </div>
 

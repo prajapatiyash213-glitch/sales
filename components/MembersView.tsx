@@ -97,6 +97,7 @@ export default function MembersView({ people, me, leads }: { people: Profile[]; 
           <label className="f">Role
             <select value={role} onChange={e => setRole(e.target.value as Role)}>
               <option value="member">Sales member</option>
+              <option value="manager">Manager</option>
               <option value="admin">Admin</option>
             </select>
           </label>
@@ -117,6 +118,7 @@ export default function MembersView({ people, me, leads }: { people: Profile[]; 
                 <td>
                   <select value={p.role} disabled={pending || p.id === me.id} onChange={e => change(p.id, { role: e.target.value as Role })} aria-label={`Role for ${p.full_name}`}>
                     <option value="member">Sales member</option>
+                    <option value="manager">Manager</option>
                     <option value="admin">Admin</option>
                   </select>
                 </td>
@@ -318,7 +320,7 @@ export default function MembersView({ people, me, leads }: { people: Profile[]; 
                         <span style={{ fontSize: 13, fontWeight: isChecked ? 700 : 500, color: '#0F172A' }}>
                           {other.full_name || other.email}
                           <span style={{ fontSize: 11, color: '#64748B', marginLeft: 6 }}>
-                            ({other.role === 'admin' ? 'Admin' : 'Sales'})
+                            ({other.role === 'admin' ? 'Admin' : other.role === 'manager' ? 'Manager' : 'Sales'})
                           </span>
                         </span>
                       </div>

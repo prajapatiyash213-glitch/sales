@@ -17,7 +17,7 @@ function getAdminClient() {
   });
 }
 
-async function assertAdmin() {
+async function getStaffAccess() {
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -26,8 +26,11 @@ async function assertAdmin() {
     .select('id, role, active, full_name, email')
     .eq('id', user.id)
     .single();
-  if (!profile || profile.role !== 'admin' || !profile.active) return null;
-  return profile;
+  if (!profile || !profile.active) return null;
+  const isAdmin = profile.role === 'admin';
+  const isManager = !isAdmin && (profile.role === 'manager' || user.user_metadata?.app_role === 'manager');
+  if (!isAdmin && !isManager) return null;
+  return { profile, isAdmin, isManager };
 }
 
 async function ensureBucket(admin: ReturnType<typeof getAdminClient>) {
@@ -60,9 +63,9 @@ async function writeManifest(admin: ReturnType<typeof getAdminClient>, records: 
 
 export async function GET(req: Request) {
   try {
-    const profile = await assertAdmin();
-    if (!profile) {
-      return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
+    const staff = await getStaffAccess();
+    if (!staff) {
+      return NextResponse.json({ error: 'Admin or Manager access required' }, { status: 403 });
     }
 
     const admin = getAdminClient();
@@ -101,10 +104,11 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const profile = await assertAdmin();
-    if (!profile) {
-      return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
+    const staff = await getStaffAccess();
+    if (!staff) {
+      return NextResponse.json({ error: 'Admin or Manager access required' }, { status: 403 });
     }
+    const { profile } = staff;
 
     const admin = getAdminClient();
     await ensureBucket(admin);
@@ -176,8 +180,8 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    const profile = await assertAdmin();
-    if (!profile) {
+    const staff = await getStaffAccess();
+    if (!staff || !staff.isAdmin) {
       return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
     }
 

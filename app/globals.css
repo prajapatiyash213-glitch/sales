@@ -237,6 +237,11 @@ header.top {
   color: #D97706;
 }
 
+.role-tag.manager {
+  background: #F3E8FF;
+  color: #6B21A8;
+}
+
 .logout-btn {
   border-radius: 8px !important;
   font-size: 13px !important;

@@ -6,7 +6,7 @@ import type { Activity, Profile } from '@/lib/types';
 
 const LIMIT = 200;
 
-export default function ActivityView({ people }: { people: Profile[] }) {
+export default function ActivityView({ people, useServerEndpoint = false }: { people: Profile[]; useServerEndpoint?: boolean }) {
   const supabase = useMemo(() => createClient(), []);
   const [items, setItems] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
@@ -15,12 +15,23 @@ export default function ActivityView({ people }: { people: Profile[] }) {
 
   const load = useCallback(async () => {
     setLoading(true);
+    if (useServerEndpoint) {
+      try {
+        const res = await fetch(`/api/member-leads?resource=activity&actor=${encodeURIComponent(actor)}`, { cache: 'no-store' });
+        const json = await res.json();
+        setItems((json.items as Activity[]) ?? []);
+      } catch {
+        setItems([]);
+      }
+      setLoading(false);
+      return;
+    }
     let query = supabase.from('lead_activity').select('*').order('created_at', { ascending: false }).limit(LIMIT);
     if (actor !== 'all') query = query.eq('actor_id', actor);
     const { data } = await query;
     setItems((data as Activity[]) ?? []);
     setLoading(false);
-  }, [supabase, actor]);
+  }, [supabase, actor, useServerEndpoint]);
 
   useEffect(() => { load(); }, [load]);
 

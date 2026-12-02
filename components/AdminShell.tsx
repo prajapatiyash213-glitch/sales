@@ -18,7 +18,10 @@ const TABS: [Tab, string][] = [
 ];
 
 export default function AdminShell({ me, people }: { me: Profile; people: Profile[] }) {
-  const { leads, loading, error, reload } = useLeads();
+  const isAdmin = me.role === 'admin';
+  const isManager = me.role === 'manager';
+  const visibleTabs = TABS.filter(([t]) => (t === 'members' ? isAdmin : true));
+  const { leads, loading, error, reload } = useLeads({ useMemberScope: isManager });
   const [tab, setTab] = useState<Tab>('leads');
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [attendedOnlyFilter, setAttendedOnlyFilter] = useState(false);
@@ -27,7 +30,7 @@ export default function AdminShell({ me, people }: { me: Profile; people: Profil
   return (
     <>
       <nav className="tabs" role="tablist">
-        {TABS.map(([k, n]) => (
+        {visibleTabs.map(([k, n]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''}
             onClick={() => {
               setTab(k);
@@ -48,7 +51,8 @@ export default function AdminShell({ me, people }: { me: Profile; people: Profil
           reload={reload}
           me={me}
           people={people}
-          isAdmin
+          isAdmin={isAdmin}
+          isManager={isManager}
           initialOwner={ownerFilter}
           initialAttendedOnly={attendedOnlyFilter}
           initialStatus={statusFilter}
@@ -66,9 +70,9 @@ export default function AdminShell({ me, people }: { me: Profile; people: Profil
           }}
         />
       )}
-      {tab === 'activity' && <ActivityView people={people} />}
-      {tab === 'members' && <MembersView people={people} me={me} leads={leads} />}
-      {tab === 'files' && <FilesView leads={leads} people={people} me={me} reload={reload} />}
+      {tab === 'activity' && <ActivityView people={people} useServerEndpoint={isManager} />}
+      {tab === 'members' && isAdmin && <MembersView people={people} me={me} leads={leads} />}
+      {tab === 'files' && <FilesView leads={leads} people={people} me={me} isAdmin={isAdmin} reload={reload} />}
     </>
   );
 }

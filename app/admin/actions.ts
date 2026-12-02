@@ -22,7 +22,8 @@ export async function inviteMember(input: { email: string; fullName: string; rol
     await assertAdmin();
     const email = input.email.trim().toLowerCase();
     const fullName = input.fullName.trim();
-    const role: Role = input.role === 'admin' ? 'admin' : 'member';
+    const role: Role = input.role === 'admin' ? 'admin' : (input.role === 'manager' ? 'manager' : 'member');
+    const dbRole: 'admin' | 'member' = role === 'admin' ? 'admin' : 'member';
     const password = input.password?.trim();
 
     if (!EMAIL_RE.test(email)) return { ok: false, message: 'Enter a valid email address.' };
@@ -35,14 +36,15 @@ export async function inviteMember(input: { email: string; fullName: string; rol
     const { data: existingProfile } = await admin.from('profiles').select('id').eq('email', email).maybeSingle();
 
     if (existingProfile) {
-      if (password) {
-        const { error: authErr } = await admin.auth.admin.updateUserById(existingProfile.id, {
-          password,
-          user_metadata: { full_name: fullName }
-        });
-        if (authErr) return { ok: false, message: authErr.message };
-      }
-      const { error: profileErr } = await admin.from('profiles').update({ full_name: fullName, role, active: true }).eq('id', existingProfile.id);
+      const { data: existingAuth } = await admin.auth.admin.getUserById(existingProfile.id).catch(() => ({ data: { user: null } }));
+      const existingMeta = existingAuth?.user?.user_metadata || {};
+      const { error: authErr } = await admin.auth.admin.updateUserById(existingProfile.id, {
+        ...(password ? { password } : {}),
+        user_metadata: { ...existingMeta, full_name: fullName, app_role: role }
+      });
+      if (authErr) return { ok: false, message: authErr.message };
+
+      const { error: profileErr } = await admin.from('profiles').update({ full_name: fullName, role: dbRole, active: true }).eq('id', existingProfile.id);
       if (profileErr) return { ok: false, message: profileErr.message };
       revalidatePath('/admin');
       return { ok: true, message: `Member account updated for ${email}` };
@@ -54,7 +56,7 @@ export async function inviteMember(input: { email: string; fullName: string; rol
         email,
         password,
         email_confirm: true,
-        user_metadata: { full_name: fullName }
+        user_metadata: { full_name: fullName, app_role: role }
       });
       if (createErr) return { ok: false, message: createErr.message };
       if (newUser?.user) {
@@ -62,7 +64,7 @@ export async function inviteMember(input: { email: string; fullName: string; rol
           id: newUser.user.id,
           email,
           full_name: fullName,
-          role,
+          role: dbRole,
           active: true
         });
       }
@@ -75,7 +77,7 @@ export async function inviteMember(input: { email: string; fullName: string; rol
       site = 'https://sales-hazel-ten.vercel.app';
     }
     const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
-      data: { full_name: fullName },
+      data: { full_name: fullName, app_role: role },
       redirectTo: `${site}/account/set-password`
     });
     if (error) {
@@ -89,7 +91,7 @@ export async function inviteMember(input: { email: string; fullName: string; rol
       return { ok: false, message: error.message };
     }
     if (data.user) {
-      await admin.from('profiles').update({ full_name: fullName, role }).eq('id', data.user.id);
+      await admin.from('profiles').update({ full_name: fullName, role: dbRole }).eq('id', data.user.id);
     }
     revalidatePath('/admin');
     return { ok: true, message: `Invite sent to ${email}` };
@@ -122,23 +124,31 @@ export async function resendMemberInvite(email: string): Promise<Result> {
 export async function updateMember(id: string, patch: { role?: Role; active?: boolean; full_name?: string }): Promise<Result> {
   try {
     const me = await assertAdmin();
-    if (id === me && (patch.role === 'member' || patch.active === false)) {
+    if (id === me && (patch.role === 'member' || patch.role === 'manager' || patch.active === false)) {
       return { ok: false, message: 'You cannot remove your own admin access. Ask another admin.' };
     }
-    const clean: { role?: Role; active?: boolean; full_name?: string } = {};
-    if (patch.role) clean.role = patch.role === 'admin' ? 'admin' : 'member';
-    if (typeof patch.active === 'boolean') clean.active = patch.active;
-    if (typeof patch.full_name === 'string' && patch.full_name.trim()) clean.full_name = patch.full_name.trim();
+    const cleanDb: { role?: 'admin' | 'member'; active?: boolean; full_name?: string } = {};
+    const targetAppRole: Role | undefined = patch.role
+      ? (patch.role === 'admin' ? 'admin' : (patch.role === 'manager' ? 'manager' : 'member'))
+      : undefined;
+    if (targetAppRole) cleanDb.role = targetAppRole === 'admin' ? 'admin' : 'member';
+    if (typeof patch.active === 'boolean') cleanDb.active = patch.active;
+    if (typeof patch.full_name === 'string' && patch.full_name.trim()) cleanDb.full_name = patch.full_name.trim();
 
     const admin = createAdminClient();
-    const { error } = await admin.from('profiles').update(clean).eq('id', id);
+    const { error } = await admin.from('profiles').update(cleanDb).eq('id', id);
     if (error) return { ok: false, message: error.message };
 
-    if (typeof clean.active === 'boolean') {
-      // Block or restore sign-in at the auth level too
-      await admin.auth.admin.updateUserById(id, { ban_duration: clean.active ? 'none' : '876000h' });
+    if (targetAppRole || typeof cleanDb.active === 'boolean') {
+      const { data: userData } = await admin.auth.admin.getUserById(id).catch(() => ({ data: { user: null } }));
+      const existingMeta = userData?.user?.user_metadata || {};
+      await admin.auth.admin.updateUserById(id, {
+        ...(typeof cleanDb.active === 'boolean' ? { ban_duration: cleanDb.active ? 'none' : '876000h' } : {}),
+        ...(targetAppRole ? { user_metadata: { ...existingMeta, app_role: targetAppRole } } : {})
+      });
     }
     revalidatePath('/admin');
+    revalidatePath('/sales');
     return { ok: true, message: 'Member updated' };
   } catch (e) {
     return { ok: false, message: (e as Error).message };
