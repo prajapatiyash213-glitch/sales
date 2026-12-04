@@ -48,6 +48,13 @@ export const BRANDS = [
 ];
 export const COMPANIES = BRANDS;
 
+export const FOLLOWUP_MEDIUMS = [
+  'Phone',
+  'Email',
+  'LinkedIn',
+  'WhatsApp'
+] as const;
+
 export const FIELD_LABELS: Record<string, string> = {
   email: 'Email',
   company: 'Company',

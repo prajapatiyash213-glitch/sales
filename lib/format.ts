@@ -164,11 +164,17 @@ export function formatMemberName(p?: Profile | null, fallback?: string): string 
 
 export function downloadLeadsCsv(leads: Lead[], people: Profile[], filename = 'leads.csv') {
   const nameOf = (id: string) => formatMemberName(people.find(p => p.id === id));
-  const header = ['First Name','Last Name','Designation','Mobile Phone','Corporate Phone','Email','Company','Brand','Ownership','Lead Date','Lead Source','Lead Stage','Date of Connect','Comments','Follow-up 2 Date','Comments','Lead Status'];
+  const header = [
+    'First Name','Last Name','Designation','Mobile Phone','Corporate Phone','Email','Company','Brand','Ownership',
+    'Lead Date','Lead Source','Lead Stage','Date of Connect','Connect Medium','Comments',
+    'Follow-up 2 Date','Follow-up 2 Medium','Comments','Additional Follow-ups','Lead Status'
+  ];
   const rows = leads.map(l => [
     l.first_name || '', l.last_name || '', l.designation || '', l.mobile_phone || '', l.corporate_phone || '',
     l.email, displayCompany(l) === '—' ? '' : displayCompany(l), l.brand, nameOf(l.owner_id), l.lead_date, l.lead_source, l.lead_stage,
-    l.connect_date, l.comments, l.followup2_date, l.followup2_comments, l.lead_status
+    l.connect_date, l.connect_medium || '', l.comments, l.followup2_date, l.followup2_medium || '', l.followup2_comments,
+    (l.extra_followups || []).map((ef, idx) => `FU${idx + 3} (${ef.date}${ef.medium ? ` · ${ef.medium}` : ''}): ${ef.comments}`).join(' | '),
+    l.lead_status
   ]);
   const csv = [header, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
   const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });

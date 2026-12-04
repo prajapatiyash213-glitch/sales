@@ -364,6 +364,24 @@ export function parseLeadRow(row: Record<string, any>) {
   };
 }
 
+export interface ExtraFollowupMeta {
+  date: string;
+  medium?: string;
+  comments: string;
+}
+
+function sanitizeExtraFollowups(list: any): ExtraFollowupMeta[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(item => item && typeof item === 'object')
+    .map(item => ({
+      date: typeof item.date === 'string' ? item.date.trim() : '',
+      medium: typeof item.medium === 'string' ? item.medium.trim() : '',
+      comments: typeof item.comments === 'string' ? item.comments.trim() : ''
+    }))
+    .filter(item => Boolean(item.date || item.medium || item.comments));
+}
+
 export function encodeLeadComments(
   userComments: string | null | undefined,
   meta: {
@@ -373,13 +391,17 @@ export function encodeLeadComments(
     contact_no?: string | null;
     mobile_phone?: string | null;
     corporate_phone?: string | null;
+    connect_medium?: string | null;
+    followup2_medium?: string | null;
+    extra_followups?: ExtraFollowupMeta[] | null;
   }
 ): string {
   const base = (userComments || '').replace(/<!--lead-meta:[\s\S]*?-->/g, '').trim();
   const validMobile = isValidContactNo(meta.mobile_phone || '') ? (meta.mobile_phone || '') : '';
   const validCorporate = isValidContactNo(meta.corporate_phone || '') ? (meta.corporate_phone || '') : '';
   const fallbackContact = isValidContactNo(meta.contact_no || '') ? (meta.contact_no || '') : '';
-  const payload = {
+  const cleanExtraFollowups = sanitizeExtraFollowups(meta.extra_followups);
+  const payload: Record<string, any> = {
     mobile_phone: validMobile,
     corporate_phone: validCorporate,
     contact_no: validMobile || validCorporate || fallbackContact,
@@ -387,14 +409,23 @@ export function encodeLeadComments(
     last_name: isValidName(meta.last_name || '') ? (meta.last_name || '') : '',
     designation: isValidText(meta.designation || '') ? (meta.designation || '') : ''
   };
+  if (meta.connect_medium && meta.connect_medium.trim()) {
+    payload.connect_medium = meta.connect_medium.trim();
+  }
+  if (meta.followup2_medium && meta.followup2_medium.trim()) {
+    payload.followup2_medium = meta.followup2_medium.trim();
+  }
+  if (cleanExtraFollowups.length > 0) {
+    payload.extra_followups = cleanExtraFollowups;
+  }
   const metaTag = `<!--lead-meta:${JSON.stringify(payload)}-->`;
   return base ? `${base}\n${metaTag}` : metaTag;
 }
 
-export function decodeLeadComments(rawComments: string | null | undefined): { comments: string; meta: Record<string, string> } {
+export function decodeLeadComments(rawComments: string | null | undefined): { comments: string; meta: Record<string, any> } {
   if (!rawComments) return { comments: '', meta: {} };
   const match = rawComments.match(/<!--lead-meta:([\s\S]*?)-->/);
-  let meta: Record<string, string> = {};
+  let meta: Record<string, any> = {};
   if (match && match[1]) {
     try {
       meta = JSON.parse(match[1]);
@@ -438,13 +469,21 @@ export function enrichLeadRecord(lead: any, metaCache: Record<string, any> = {})
   const rawCompany = lead.company || idMeta?.company || emailMeta?.company || '';
   const company = isValidText(rawCompany) ? rawCompany : '';
   const connectDate = parseFlexibleDate(lead.connect_date || lead.date_of_connect) || lead.connect_date || lead.date_of_connect || null;
+  const connectMedium = lead.connect_medium || commentMeta.connect_medium || idMeta?.connectMedium || emailMeta?.connectMedium || '';
   const followup2Date = parseFlexibleDate(lead.followup2_date) || lead.followup2_date || null;
+  const followup2Medium = lead.followup2_medium || commentMeta.followup2_medium || idMeta?.followup2Medium || emailMeta?.followup2Medium || '';
+  const extraFollowups = sanitizeExtraFollowups(
+    lead.extra_followups ?? commentMeta.extra_followups ?? idMeta?.extraFollowups ?? emailMeta?.extraFollowups ?? []
+  );
 
   return {
     ...lead,
     connect_date: connectDate,
+    connect_medium: connectMedium,
     followup2_date: followup2Date,
+    followup2_medium: followup2Medium,
     followup2_comments: lead.followup2_comments || '',
+    extra_followups: extraFollowups,
     comments: cleanComments,
     first_name: firstName,
     last_name: lastName,

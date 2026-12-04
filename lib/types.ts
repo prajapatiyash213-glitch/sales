@@ -1,5 +1,13 @@
 export type Role = 'admin' | 'manager' | 'member';
 
+export type FollowupMedium = 'Phone' | 'Email' | 'LinkedIn' | 'WhatsApp';
+
+export interface ExtraFollowup {
+  date: string;
+  medium?: string;
+  comments: string;
+}
+
 export interface Profile {
   id: string;
   email: string;
@@ -27,9 +35,12 @@ export interface Lead {
   lead_source: string;
   lead_stage: string;
   connect_date: string | null;
+  connect_medium?: string | null;
   comments: string | null;
   followup2_date: string | null;
+  followup2_medium?: string | null;
   followup2_comments: string | null;
+  extra_followups?: ExtraFollowup[];
   lead_status: string;
   created_by?: string | null;
   created_at: string;

@@ -694,9 +694,32 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     <td>{fmtDate(l.lead_date)}</td>
                     <td>{l.lead_source}</td>
                     <td><StagePill stage={l.lead_stage} /></td>
-                    <td>{fmtDate(l.connect_date)}</td>
+                    <td>
+                      {fmtDate(l.connect_date)}
+                      {l.connect_medium && (
+                        <div style={{ fontSize: 10.5, fontWeight: 700, color: '#475569', marginTop: 2 }}>
+                          {l.connect_medium}
+                        </div>
+                      )}
+                    </td>
                     <td className="cm"><div title={l.comments ?? ''}>{l.comments || '—'}</div></td>
-                    <td><FollowUp l={l} /></td>
+                    <td>
+                      <FollowUp l={l} />
+                      {(l.followup2_medium || (l.extra_followups && l.extra_followups.length > 0)) && (
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
+                          {l.followup2_medium && (
+                            <span style={{ fontSize: 10.5, fontWeight: 700, color: '#475569' }}>
+                              {l.followup2_medium}
+                            </span>
+                          )}
+                          {l.extra_followups && l.extra_followups.length > 0 && (
+                            <span style={{ fontSize: 10, fontWeight: 700, background: '#EFF6FF', color: '#1D4ED8', padding: '1px 6px', borderRadius: 999 }}>
+                              +{l.extra_followups.length} more
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="cm"><div title={l.followup2_comments ?? ''}>{l.followup2_comments || '—'}</div></td>
                     <td><StatusPill status={l.lead_status} /></td>
                     {isAdmin && (

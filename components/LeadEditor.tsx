@@ -1,15 +1,18 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { BRANDS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
+import { BRANDS, FOLLOWUP_MEDIUMS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
 import { describeActivity, fmtDateTime, formatMemberName, normalizeStageValue, normalizeStatusValue, today } from '@/lib/format';
-import type { Activity, Lead, Profile } from '@/lib/types';
+import type { Activity, ExtraFollowup, Lead, Profile } from '@/lib/types';
 import { encodeLeadComments, decodeLeadComments, parseFlexibleDate, sanitizeAndExtractEmail, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
 
 type Form = {
   first_name: string; last_name: string; designation: string; mobile_phone: string; corporate_phone: string;
   email: string; company: string; brand: string; owner_id: string; lead_date: string; lead_source: string; lead_stage: string;
-  connect_date: string; comments: string; followup2_date: string; followup2_comments: string; lead_status: string;
+  connect_date: string; connect_medium: string; comments: string;
+  followup2_date: string; followup2_medium: string; followup2_comments: string;
+  extra_followups: ExtraFollowup[];
+  lead_status: string;
 };
 
 interface Props {
@@ -27,11 +30,15 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function blank(me: Profile, people: Profile[], canManage: boolean): Form {
   const firstMember = people.find(p => (p.role === 'member' || p.role === 'manager') && p.active);
+  const currentDate = today();
   return {
     first_name: '', last_name: '', designation: '', mobile_phone: '', corporate_phone: '',
     email: '', company: '', brand: BRANDS[0], owner_id: canManage ? (firstMember?.id ?? me.id) : me.id,
-    lead_date: today(), lead_source: SOURCES[0], lead_stage: 'Discovery',
-    connect_date: '', comments: '', followup2_date: '', followup2_comments: '', lead_status: 'New'
+    lead_date: currentDate, lead_source: SOURCES[0], lead_stage: 'Discovery',
+    connect_date: currentDate, connect_medium: '', comments: '',
+    followup2_date: currentDate, followup2_medium: '', followup2_comments: '',
+    extra_followups: [],
+    lead_status: 'New'
   };
 }
 
@@ -63,6 +70,18 @@ function fromLead(l: Lead): Form {
     mob = rawLegacy;
   }
 
+  const currentDate = today();
+  const rawExtras = l.extra_followups ?? meta.extra_followups ?? cached.extraFollowups ?? [];
+  const extraFollowups: ExtraFollowup[] = Array.isArray(rawExtras)
+    ? rawExtras
+        .filter((item: any) => item && typeof item === 'object')
+        .map((item: any) => ({
+          date: parseFlexibleDate(item.date) || item.date || currentDate,
+          medium: typeof item.medium === 'string' ? item.medium : '',
+          comments: typeof item.comments === 'string' ? item.comments : ''
+        }))
+    : [];
+
   return {
     first_name: l.first_name || meta.first_name || cached.firstName || cached.first_name || '',
     last_name: l.last_name || meta.last_name || cached.lastName || cached.last_name || '',
@@ -76,10 +95,13 @@ function fromLead(l: Lead): Form {
     lead_date: l.lead_date,
     lead_source: l.lead_source,
     lead_stage: normalizeStageValue(l.lead_stage),
-    connect_date: parseFlexibleDate(l.connect_date || (l as any).date_of_connect) || '',
+    connect_date: parseFlexibleDate(l.connect_date || (l as any).date_of_connect) || currentDate,
+    connect_medium: l.connect_medium || meta.connect_medium || cached.connectMedium || '',
     comments: cleanComments || '',
-    followup2_date: parseFlexibleDate(l.followup2_date) || '',
+    followup2_date: parseFlexibleDate(l.followup2_date) || currentDate,
+    followup2_medium: l.followup2_medium || meta.followup2_medium || cached.followup2Medium || '',
     followup2_comments: l.followup2_comments ?? '',
+    extra_followups: extraFollowups,
     lead_status: normalizeStatusValue(l.lead_status)
   };
 }
@@ -183,7 +205,7 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
       }
     }
 
-    const targetDecoded = targetLead ? decodeLeadComments(targetLead.comments) : { comments: '', meta: {} as Record<string, string> };
+    const targetDecoded = targetLead ? decodeLeadComments(targetLead.comments) : { comments: '', meta: {} as Record<string, any> };
     const targetMeta = targetDecoded.meta || {};
 
     const effectiveFirstName = f.first_name.trim() || targetLead?.first_name || targetMeta.first_name || '';
@@ -202,10 +224,34 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
     const effectiveLeadSource = f.lead_source || targetLead?.lead_source || SOURCES[0];
     const effectiveLeadStage = f.lead_stage || targetLead?.lead_stage || 'Discovery';
     const effectiveLeadStatus = f.lead_status || targetLead?.lead_status || 'New';
-    const effectiveConnectDate = parseFlexibleDate(f.connect_date) || parseFlexibleDate(targetLead?.connect_date || (targetLead as any)?.date_of_connect) || null;
-    const effectiveFollowup2Date = parseFlexibleDate(f.followup2_date) || parseFlexibleDate(targetLead?.followup2_date) || null;
-    const effectiveFollowup2Comments = f.followup2_comments.trim() || targetLead?.followup2_comments || null;
-    const effectiveCleanComments = f.comments.trim() || targetDecoded.comments || '';
+    const effectiveConnectDate = f.connect_date
+      ? (parseFlexibleDate(f.connect_date) || f.connect_date)
+      : (!lead && targetLead ? (parseFlexibleDate(targetLead?.connect_date || (targetLead as any)?.date_of_connect) || null) : null);
+    const effectiveConnectMedium = lead
+      ? f.connect_medium.trim()
+      : (f.connect_medium.trim() || targetMeta.connect_medium || '');
+    const effectiveFollowup2Date = f.followup2_date
+      ? (parseFlexibleDate(f.followup2_date) || f.followup2_date)
+      : (!lead && targetLead ? (parseFlexibleDate(targetLead?.followup2_date) || null) : null);
+    const effectiveFollowup2Medium = lead
+      ? f.followup2_medium.trim()
+      : (f.followup2_medium.trim() || targetMeta.followup2_medium || '');
+    const effectiveFollowup2Comments = lead
+      ? (f.followup2_comments.trim() || null)
+      : (f.followup2_comments.trim() || targetLead?.followup2_comments || null);
+    const effectiveCleanComments = lead
+      ? f.comments.trim()
+      : (f.comments.trim() || targetDecoded.comments || '');
+    const cleanedExtras = f.extra_followups
+      .map(item => ({
+        date: item.date ? (parseFlexibleDate(item.date) || item.date) : '',
+        medium: (item.medium || '').trim(),
+        comments: (item.comments || '').trim()
+      }))
+      .filter(item => Boolean(item.date || item.medium || item.comments));
+    const effectiveExtraFollowups = lead
+      ? cleanedExtras
+      : (cleanedExtras.length > 0 ? cleanedExtras : (Array.isArray(targetMeta.extra_followups) ? targetMeta.extra_followups : []));
 
     const storedComments = encodeLeadComments(effectiveCleanComments, {
       first_name: effectiveFirstName,
@@ -213,7 +259,10 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
       designation: effectiveDesignation,
       mobile_phone: effectiveMobilePhone,
       corporate_phone: effectiveCorporatePhone,
-      contact_no: effectiveContactNo
+      contact_no: effectiveContactNo,
+      connect_medium: effectiveConnectMedium,
+      followup2_medium: effectiveFollowup2Medium,
+      extra_followups: effectiveExtraFollowups
     });
 
     const payload: any = {
@@ -298,7 +347,10 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
           mobilePhone: effectiveMobilePhone,
           corporatePhone: effectiveCorporatePhone,
           contactNo: effectiveContactNo,
-          company: effectiveCompany
+          company: effectiveCompany,
+          connectMedium: effectiveConnectMedium,
+          followup2Medium: effectiveFollowup2Medium,
+          extraFollowups: effectiveExtraFollowups
         };
         cache[metaKey] = metaData;
         cache[email] = metaData;
@@ -418,23 +470,216 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
 
           <fieldset className="fgroup">
             <legend>First connect</legend>
-            <label className="f">Date of Connect
-              <input type="date" value={f.connect_date} onChange={e => set('connect_date', e.target.value)} />
-            </label>
+            <div className="grid2">
+              <label className="f">
+                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Date of Connect</span>
+                  {f.connect_date ? (
+                    <button type="button" className="linkish" style={{ fontSize: 11, color: 'var(--muted)' }} onClick={() => set('connect_date', '')}>
+                      Clear
+                    </button>
+                  ) : (
+                    <button type="button" className="linkish" style={{ fontSize: 11, color: 'var(--accent)' }} onClick={() => set('connect_date', today())}>
+                      Today
+                    </button>
+                  )}
+                </span>
+                <input type="date" value={f.connect_date} onChange={e => set('connect_date', e.target.value)} />
+              </label>
+              <label className="f">Medium
+                <select
+                  value={f.connect_medium}
+                  onChange={e => {
+                    const val = e.target.value;
+                    set('connect_medium', val);
+                    if (val && !f.connect_date) set('connect_date', today());
+                  }}
+                >
+                  <option value="">Select medium…</option>
+                  {FOLLOWUP_MEDIUMS.map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </label>
+            </div>
             <label className="f">Comments
-              <textarea value={f.comments} onChange={e => set('comments', e.target.value)} placeholder="What was discussed on the first call or meeting" />
+              <textarea
+                value={f.comments}
+                onChange={e => {
+                  const val = e.target.value;
+                  set('comments', val);
+                  if (val.trim() && !f.connect_date) set('connect_date', today());
+                }}
+                placeholder="What was discussed on the first call or meeting"
+              />
             </label>
           </fieldset>
 
           <fieldset className="fgroup">
             <legend>Follow-up 2</legend>
-            <label className="f">Follow-up 2 Date
-              <input type="date" value={f.followup2_date} onChange={e => set('followup2_date', e.target.value)} />
-            </label>
+            <div className="grid2">
+              <label className="f">
+                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Follow-up 2 Date</span>
+                  {f.followup2_date ? (
+                    <button type="button" className="linkish" style={{ fontSize: 11, color: 'var(--muted)' }} onClick={() => set('followup2_date', '')}>
+                      Clear
+                    </button>
+                  ) : (
+                    <button type="button" className="linkish" style={{ fontSize: 11, color: 'var(--accent)' }} onClick={() => set('followup2_date', today())}>
+                      Today
+                    </button>
+                  )}
+                </span>
+                <input type="date" value={f.followup2_date} onChange={e => set('followup2_date', e.target.value)} />
+              </label>
+              <label className="f">Medium
+                <select
+                  value={f.followup2_medium}
+                  onChange={e => {
+                    const val = e.target.value;
+                    set('followup2_medium', val);
+                    if (val && !f.followup2_date) set('followup2_date', today());
+                  }}
+                >
+                  <option value="">Select medium…</option>
+                  {FOLLOWUP_MEDIUMS.map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </label>
+            </div>
             <label className="f">Comments
-              <textarea value={f.followup2_comments} onChange={e => set('followup2_comments', e.target.value)} placeholder="Notes from the second follow-up" />
+              <textarea
+                value={f.followup2_comments}
+                onChange={e => {
+                  const val = e.target.value;
+                  set('followup2_comments', val);
+                  if (val.trim() && !f.followup2_date) set('followup2_date', today());
+                }}
+                placeholder="Notes from the second follow-up"
+              />
             </label>
           </fieldset>
+
+          {f.extra_followups.map((fu, idx) => (
+            <fieldset className="fgroup" key={idx}>
+              <legend style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                <span>Follow-up {idx + 3}</span>
+                <button
+                  type="button"
+                  className="linkish"
+                  style={{ fontSize: 11.5, color: 'var(--danger)', fontWeight: 700 }}
+                  onClick={() =>
+                    setF(prev => ({
+                      ...prev,
+                      extra_followups: prev.extra_followups.filter((_, i) => i !== idx)
+                    }))
+                  }
+                >
+                  Remove
+                </button>
+              </legend>
+              <div className="grid2">
+                <label className="f">
+                  <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>Follow-up {idx + 3} Date</span>
+                    {fu.date ? (
+                      <button
+                        type="button"
+                        className="linkish"
+                        style={{ fontSize: 11, color: 'var(--muted)' }}
+                        onClick={() =>
+                          setF(prev => ({
+                            ...prev,
+                            extra_followups: prev.extra_followups.map((item, i) =>
+                              i === idx ? { ...item, date: '' } : item
+                            )
+                          }))
+                        }
+                      >
+                        Clear
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="linkish"
+                        style={{ fontSize: 11, color: 'var(--accent)' }}
+                        onClick={() =>
+                          setF(prev => ({
+                            ...prev,
+                            extra_followups: prev.extra_followups.map((item, i) =>
+                              i === idx ? { ...item, date: today() } : item
+                            )
+                          }))
+                        }
+                      >
+                        Today
+                      </button>
+                    )}
+                  </span>
+                  <input
+                    type="date"
+                    value={fu.date}
+                    onChange={e =>
+                      setF(prev => ({
+                        ...prev,
+                        extra_followups: prev.extra_followups.map((item, i) =>
+                          i === idx ? { ...item, date: e.target.value } : item
+                        )
+                      }))
+                    }
+                  />
+                </label>
+                <label className="f">Medium
+                  <select
+                    value={fu.medium || ''}
+                    onChange={e =>
+                      setF(prev => ({
+                        ...prev,
+                        extra_followups: prev.extra_followups.map((item, i) =>
+                          i === idx
+                            ? { ...item, medium: e.target.value, date: item.date || today() }
+                            : item
+                        )
+                      }))
+                    }
+                  >
+                    <option value="">Select medium…</option>
+                    {FOLLOWUP_MEDIUMS.map(m => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </label>
+              </div>
+              <label className="f">Comments
+                <textarea
+                  value={fu.comments}
+                  onChange={e =>
+                    setF(prev => ({
+                      ...prev,
+                      extra_followups: prev.extra_followups.map((item, i) =>
+                        i === idx
+                          ? { ...item, comments: e.target.value, date: item.date || today() }
+                          : item
+                      )
+                    }))
+                  }
+                  placeholder={`Notes from follow-up ${idx + 3}`}
+                />
+              </label>
+            </fieldset>
+          ))}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: 14 }}>
+            <button
+              type="button"
+              className="btn outline"
+              style={{ fontSize: 12.5, padding: '7px 14px', fontWeight: 700 }}
+              onClick={() =>
+                setF(prev => ({
+                  ...prev,
+                  extra_followups: [...prev.extra_followups, { date: today(), medium: '', comments: '' }]
+                }))
+              }
+            >
+              + Add follow ups
+            </button>
+          </div>
 
           <fieldset className="fgroup">
             <legend>Outcome</legend>
