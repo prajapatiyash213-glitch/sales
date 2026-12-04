@@ -34,6 +34,7 @@ async function getAuthenticatedScope() {
     : [];
 
   const isAdmin = profile.role === 'admin';
+  if (!isAdmin && user.user_metadata?.app_role === 'super_admin') return null;
   const isManager = !isAdmin && (profile.role === 'manager' || user.user_metadata?.app_role === 'manager');
 
   return {
@@ -72,11 +73,31 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: 'Manager or Admin access required' }, { status: 403 });
       }
       const actor = searchParams.get('actor');
-      let query = admin.from('lead_activity').select('*').order('created_at', { ascending: false }).limit(200);
-      if (actor && actor !== 'all') query = query.eq('actor_id', actor);
-      const { data, error } = await query;
-      if (error) throw error;
-      return NextResponse.json({ items: data || [] });
+      const since = searchParams.get('since');
+      const hasSince = Boolean(since && !Number.isNaN(Date.parse(since)));
+
+      const allItems: any[] = [];
+      const PAGE = 1000;
+      const MAX_ROWS = hasSince ? 5000 : 200;
+
+      for (let from = 0; from < MAX_ROWS; from += PAGE) {
+        const to = Math.min(from + PAGE - 1, MAX_ROWS - 1);
+        let query = admin
+          .from('lead_activity')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(from, to);
+        if (actor && actor !== 'all') query = query.eq('actor_id', actor);
+        if (hasSince && since) query = query.gte('created_at', since);
+
+        const { data, error } = await query;
+        if (error) throw error;
+        const rows = data || [];
+        allItems.push(...rows);
+        if (rows.length < PAGE || allItems.length >= MAX_ROWS) break;
+      }
+
+      return NextResponse.json({ items: allItems });
     }
     const all: any[] = [];
     const PAGE = 1000;
