@@ -116,14 +116,18 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [history, setHistory] = useState<Activity[]>([]);
+  const [showConnectPopup, setShowConnectPopup] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
+  const connectDateRef = useRef<HTMLInputElement>(null);
+
+  const requiresConnectDate = f.lead_status !== 'New' || f.lead_stage !== 'Discovery';
 
   const nameOf = (id: string) => people.find(p => p.id === id)?.full_name ?? (id === me.id ? me.full_name : 'Unknown');
 
   useEffect(() => {
     if (!open) return;
     setF(lead ? fromLead(lead) : blank(me, people, canManage));
-    setErrors({}); setDup(null); setDupAck(false); setSaveError(''); setHistory([]);
+    setErrors({}); setDup(null); setDupAck(false); setSaveError(''); setHistory([]); setShowConnectPopup(false);
     const t = setTimeout(() => emailRef.current?.focus(), 60);
     if (lead) {
       supabase.from('lead_activity').select('*').eq('lead_id', lead.id)
@@ -148,20 +152,36 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
       const next = { ...prev, [k]: v };
       if (k === 'lead_stage' && (v === 'Closed Won' || v === 'Client' || v === 'Won')) next.lead_status = 'Opportunity';
       if (k === 'lead_stage' && (v === 'Closed Lost' || v === 'Lost')) next.lead_status = 'Postponed';
+      if (((k === 'lead_status' && v !== 'New') || (k === 'lead_stage' && v !== 'Discovery')) && !next.connect_date) {
+        next.connect_date = today();
+      }
       return next;
     });
+    if (k === 'connect_date' && v) {
+      setErrors(prev => ({ ...prev, connect_date: undefined }));
+    }
     if (k === 'email') { setDup(null); setDupAck(false); }
   };
 
-  async function save() {
+  async function save(overrideConnectDate?: string) {
     const e: typeof errors = {};
     const email = sanitizeAndExtractEmail(f.email) || f.email.trim().toLowerCase();
     if (!email) e.email = 'Enter the lead\u2019s email.';
     else if (!EMAIL_RE.test(email)) e.email = 'This email looks incomplete. Check for a missing @ or domain.';
     if (!f.brand.trim()) e.brand = 'Select the brand.';
     if (!f.lead_date) e.lead_date = 'Pick the date the lead came in.';
+    const connectDateInput = (overrideConnectDate ?? f.connect_date).trim();
+    const needsConnectDate = f.lead_status !== 'New' || f.lead_stage !== 'Discovery';
+    if (needsConnectDate && !connectDateInput) {
+      e.connect_date = 'Add Date of Connect when changing lead status.';
+    }
     setErrors(e);
-    if (Object.keys(e).length) return;
+    if (Object.keys(e).length) {
+      if (e.connect_date && !e.email && !e.brand && !e.lead_date) {
+        setShowConnectPopup(true);
+      }
+      return;
+    }
 
     setBusy(true); setSaveError('');
 
@@ -224,8 +244,8 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
     const effectiveLeadSource = f.lead_source || targetLead?.lead_source || SOURCES[0];
     const effectiveLeadStage = f.lead_stage || targetLead?.lead_stage || 'Discovery';
     const effectiveLeadStatus = f.lead_status || targetLead?.lead_status || 'New';
-    const effectiveConnectDate = f.connect_date
-      ? (parseFlexibleDate(f.connect_date) || f.connect_date)
+    const effectiveConnectDate = connectDateInput
+      ? (parseFlexibleDate(connectDateInput) || connectDateInput)
       : (!lead && targetLead ? (parseFlexibleDate(targetLead?.connect_date || (targetLead as any)?.date_of_connect) || null) : null);
     const effectiveConnectMedium = lead
       ? f.connect_medium.trim()
@@ -473,7 +493,10 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
             <div className="grid2">
               <label className="f">
                 <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>Date of Connect</span>
+                  <span>
+                    Date of Connect
+                    {requiresConnectDate && <span style={{ color: 'var(--danger)', marginLeft: 4 }}>*</span>}
+                  </span>
                   {f.connect_date ? (
                     <button type="button" className="linkish" style={{ fontSize: 11, color: 'var(--muted)' }} onClick={() => set('connect_date', '')}>
                       Clear
@@ -484,7 +507,14 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
                     </button>
                   )}
                 </span>
-                <input type="date" value={f.connect_date} onChange={e => set('connect_date', e.target.value)} />
+                <input
+                  ref={connectDateRef}
+                  type="date"
+                  required={requiresConnectDate}
+                  value={f.connect_date}
+                  onChange={e => set('connect_date', e.target.value)}
+                />
+                {errors.connect_date && <span className="err">{errors.connect_date}</span>}
               </label>
               <label className="f">Medium
                 <select
@@ -708,12 +738,84 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
             : <span />}
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn" type="button" onClick={onClose}>Cancel</button>
-            <button className="btn primary" type="button" onClick={save} disabled={busy}>
+            <button className="btn primary" type="button" onClick={() => save()} disabled={busy}>
               {busy ? 'Saving…' : lead ? 'Save changes' : 'Add lead'}
             </button>
           </div>
         </div>
       </aside>
+
+      {showConnectPopup && (
+        <>
+          <div
+            className="scrim open"
+            style={{ zIndex: 1090 }}
+            onClick={() => setShowConnectPopup(false)}
+          />
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="connect-required-title"
+            style={{
+              position: 'fixed',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              zIndex: 1100,
+              background: '#FFFFFF',
+              border: '1px solid #FECACA',
+              borderRadius: 16,
+              padding: 24,
+              width: 'min(430px, 92vw)',
+              boxShadow: '0 24px 48px -12px rgba(15, 23, 42, 0.28)'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <span style={{
+                width: 38, height: 38, borderRadius: 10, background: '#FEF3C7', color: '#D97706',
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 18
+              }}>
+                📅
+              </span>
+              <h3 id="connect-required-title" style={{ margin: 0, fontSize: 17, fontWeight: 800, color: '#0F172A' }}>
+                Add Date of Contact
+              </h3>
+            </div>
+            <p style={{ margin: '0 0 18px 0', fontSize: 13.5, color: '#475569', lineHeight: 1.5 }}>
+              Lead status <strong>{f.lead_status}</strong>
+              {f.lead_stage !== 'Discovery' ? ` (Stage: ${f.lead_stage})` : ''} update karne ke liye{' '}
+              <strong>Date of Connect</strong> mandatory hai. Please add Date of Contact before saving.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setShowConnectPopup(false);
+                  setTimeout(() => {
+                    connectDateRef.current?.focus();
+                    connectDateRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }, 50);
+                }}
+              >
+                Pick Date Manually
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  const nowDate = today();
+                  set('connect_date', nowDate);
+                  setShowConnectPopup(false);
+                  save(nowDate);
+                }}
+              >
+                Use Today ({today()}) &amp; Save
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </>
   );
 }
