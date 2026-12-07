@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { enrichLeadRecord } from '@/lib/metaHelper';
+import { readExecutiveSettings } from '@/lib/executiveSettings';
 import type { Lead, Profile, Role } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -38,9 +39,10 @@ export async function GET() {
     }
 
     const admin = createAdminClient();
-    const [{ data: profilesData, error: profError }, usersResult] = await Promise.all([
+    const [{ data: profilesData, error: profError }, usersResult, execSettings] = await Promise.all([
       admin.from('profiles').select('id, email, full_name, role, active, created_at').order('full_name'),
-      admin.auth.admin.listUsers({ perPage: 200 }).catch(() => ({ data: { users: [] } }))
+      admin.auth.admin.listUsers({ perPage: 200 }).catch(() => ({ data: { users: [] } })),
+      readExecutiveSettings(admin)
     ]);
 
     if (profError) {
@@ -84,6 +86,7 @@ export async function GET() {
     return NextResponse.json({
       profiles,
       leads: allLeads,
+      monthlyMqlTarget: execSettings.monthlyMqlTarget,
       generatedAt: new Date().toISOString()
     });
   } catch (err: any) {

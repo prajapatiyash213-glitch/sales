@@ -168,26 +168,6 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
   const [sourceFilter, setSourceFilter] = useState('');
   const [monthlyTarget, setMonthlyTarget] = useState<number>(20);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const saved = localStorage.getItem('exec_monthly_mql_target_v1');
-      if (saved !== null && !Number.isNaN(Number(saved))) {
-        setMonthlyTarget(Math.max(0, Number(saved)));
-      }
-    } catch {}
-  }, []);
-
-  const updateMonthlyTarget = (val: number) => {
-    const clean = Math.max(0, val);
-    setMonthlyTarget(clean);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('exec_monthly_mql_target_v1', String(clean));
-      } catch {}
-    }
-  };
-
   // Deals search & sort
   const [searchQuery, setSearchQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('created');
@@ -214,6 +194,9 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
       }
       setLeads(data.leads || []);
       setProfiles(data.profiles || []);
+      if (typeof data.monthlyMqlTarget === 'number' && !Number.isNaN(data.monthlyMqlTarget)) {
+        setMonthlyTarget(Math.max(0, data.monthlyMqlTarget));
+      }
       setLastSyncedAt(data.generatedAt || new Date().toISOString());
     } catch (err: any) {
       setError(err?.message || 'Failed to load data');
@@ -760,16 +743,6 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
-          </label>
-          <label className="exec-filter-field target-input">
-            <span>MQL target / month</span>
-            <input
-              type="number"
-              min={0}
-              step={5}
-              value={monthlyTarget}
-              onChange={e => updateMonthlyTarget(Number(e.target.value) || 0)}
-            />
           </label>
         </div>
       </section>
