@@ -39,7 +39,8 @@ export const SOURCES = [
   'Solution - Smart Procure',
   'Solution - Plantflow',
   'Solution - Sales',
-  'Inbound'
+  'Inbound',
+  'LinkedIn'
 ];
 
 export const BRANDS = [
