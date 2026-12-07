@@ -798,92 +798,114 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         </div>
       </section>
 
-      {/* Row 1: Stage Funnel + Solution Donut + Lead Source Pie */}
+      {/* Row 1: Member-wise Stacked Columns + Solution Donut + Lead Source Pie */}
       <section className="exec-g3">
-        {/* Stage Funnel */}
         <div className="exec-card">
           <div className="exec-hd">
-            <h2>Stage funnel</h2>
-            <span className="exec-sub">Deals reaching each stage · click to filter</span>
+            <h2>Member-wise deals by stage</h2>
+            <span className="exec-sub">Stacked columns · click to filter</span>
           </div>
-          <div className="exec-fig" ref={funnelRef} style={{ height: 295 }}>
-            {funnelSize.width > 0 && (
-              <svg width={funnelSize.width} height={funnelSize.height}>
+          <div className="exec-fig" ref={membersRef} style={{ height: 280 }}>
+            {membersSize.width > 0 && memberChartRows.length > 0 && (
+              <svg width={membersSize.width} height={membersSize.height}>
                 {(() => {
-                  const W = funnelSize.width;
-                  const H = funnelSize.height;
-                  const count = funnelItems.length;
-                  const gap = 4;
-                  const rh = (H - gap * (count - 1)) / count;
-                  const cx = W / 2 + 12;
-                  const maxW = Math.max(80, W * 0.56);
-                  const mx = Math.max(1, funnelItems[0]?.reached || 1);
+                  const p = { l: 34, r: 8, t: 16, b: 36 };
+                  const iw = Math.max(40, membersSize.width - p.l - p.r);
+                  const ih = Math.max(40, membersSize.height - p.t - p.b);
+                  const x = d3
+                    .scaleBand()
+                    .domain(memberChartRows.map(d => d.member))
+                    .range([0, iw])
+                    .padding(0.28);
+                  const maxTotal = d3.max(memberChartRows, d => d.total) || 4;
+                  const y = d3.scaleLinear().domain([0, Math.max(4, maxTotal)]).nice().range([ih, 0]);
+                  const stacked = d3.stack<Record<string, any>>().keys(STAGE_ORDER)(memberChartRows);
 
-                  return funnelItems.map((r, i) => {
-                    const nextReached = funnelItems[i + 1]?.reached ?? r.reached * 0.85;
-                    const w1 = Math.max(28, (r.reached / mx) * maxW);
-                    const w2 = Math.max(28, (nextReached / mx) * maxW);
-                    const y = i * (rh + gap);
-                    const prevReached = i > 0 ? Math.max(1, funnelItems[i - 1].reached) : Math.max(1, r.reached);
-                    const convText = i === 0 ? 'all deals' : `${Math.round((r.reached / prevReached) * 100)}% of prev`;
-                    const dimmed = Boolean(stageFilter && stageFilter !== r.stage);
-
-                    return (
-                      <g key={r.stage}>
-                        <path
-                          className="exec-clk"
-                          d={`M${cx - w1 / 2},${y} L${cx + w1 / 2},${y} L${cx + w2 / 2},${y + rh} L${cx - w2 / 2},${y + rh} Z`}
-                          fill={STAGE_HEX[r.stage] || '#64748B'}
-                          opacity={dimmed ? 0.3 : 1}
-                          onClick={() => toggleFilter('stage', r.stage)}
-                          onPointerMove={e =>
-                            showTip(e, r.stage, [
-                              `Reached: ${r.reached} deals (${convText})`,
-                              `Currently at stage: ${r.now} deals`
-                            ])
-                          }
-                          onPointerLeave={hideTip}
-                        />
-                        <text
-                          x={cx}
-                          y={y + rh / 2 + 4}
-                          textAnchor="middle"
-                          fontSize={12}
-                          fontWeight={700}
-                          fill="#FFFFFF"
-                          style={{ pointerEvents: 'none' }}
-                        >
-                          {r.reached}
-                        </text>
-                        <text
-                          x={2}
-                          y={y + rh / 2 + 4}
-                          fontSize={11.5}
-                          fontWeight={600}
-                          fill="#334155"
-                        >
-                          {r.stage}
-                        </text>
-                        {i > 0 && (
-                          <text
-                            x={W - 4}
-                            y={y + rh / 2 + 4}
-                            textAnchor="end"
-                            fontSize={11}
-                            fill="#64748B"
-                          >
-                            {Math.round((r.reached / prevReached) * 100)}%
+                  return (
+                    <g transform={`translate(${p.l},${p.t})`}>
+                      {y.ticks(4).map(t => (
+                        <g key={t}>
+                          <line x1={0} x2={iw} y1={y(t)} y2={y(t)} stroke="#E2E8F0" />
+                          <text x={-8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="#64748B">
+                            {t}
                           </text>
-                        )}
-                      </g>
-                    );
-                  });
+                        </g>
+                      ))}
+                      {stacked.map(layer =>
+                        layer.map(seg => {
+                          const h = y(seg[0]) - y(seg[1]);
+                          if (h <= 0) return null;
+                          const mName = String(seg.data.member);
+                          const count = Number(seg.data[layer.key] || 0);
+                          return (
+                            <rect
+                              key={`${layer.key}-${mName}`}
+                              className="exec-clk"
+                              x={x(mName) ?? 0}
+                              y={y(seg[1])}
+                              width={x.bandwidth()}
+                              height={Math.max(1, h - 1.5)}
+                              rx={2}
+                              fill={STAGE_HEX[layer.key] || '#64748B'}
+                              opacity={memberFilter && memberFilter !== mName ? 0.35 : 1}
+                              onClick={() => toggleFilter('member', mName)}
+                              onPointerMove={e =>
+                                showTip(e, mName, [
+                                  `${layer.key}: ${count} deals`,
+                                  `Total: ${seg.data.total} deals`
+                                ])
+                              }
+                              onPointerLeave={hideTip}
+                            />
+                          );
+                        })
+                      )}
+                      {memberChartRows.map(d => {
+                        const cx = (x(d.member) ?? 0) + x.bandwidth() / 2;
+                        const shortLabel =
+                          membersSize.width < 560
+                            ? d.member.split(' ')[0].slice(0, 7)
+                            : d.member.split(' ')[0];
+                        return (
+                          <g key={`lbl-${d.member}`}>
+                            <text
+                              x={cx}
+                              y={y(d.total) - 5}
+                              textAnchor="middle"
+                              fontSize={11}
+                              fontWeight={700}
+                              fill="#0F172A"
+                            >
+                              {d.total}
+                            </text>
+                            <text
+                              x={cx}
+                              y={ih + 18}
+                              textAnchor="middle"
+                              fontSize={11.5}
+                              fill="#64748B"
+                            >
+                              {shortLabel}
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </g>
+                  );
                 })()}
               </svg>
             )}
+            {memberChartRows.length === 0 && !loading && (
+              <div className="exec-empty">No member deals in this view.</div>
+            )}
           </div>
-          <div className="exec-sub" style={{ marginTop: 8 }}>
-            Closed Lost: {kpiStats.lost.length} deals · Right column = stage-to-stage progression
+          <div className="exec-legend">
+            {STAGE_ORDER.map(st => (
+              <span key={st}>
+                <i style={{ background: STAGE_HEX[st] }} />
+                {st}
+              </span>
+            ))}
           </div>
         </div>
 
@@ -1044,189 +1066,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         </div>
       </section>
 
-      {/* Row 2: Member-wise Stacked Columns + Win Rate Gauge */}
-      <section className="exec-g2">
-        <div className="exec-card">
-          <div className="exec-hd">
-            <h2>Member-wise deals by stage</h2>
-            <span className="exec-sub">Stacked columns · click to filter</span>
-          </div>
-          <div className="exec-fig" ref={membersRef} style={{ height: 280 }}>
-            {membersSize.width > 0 && memberChartRows.length > 0 && (
-              <svg width={membersSize.width} height={membersSize.height}>
-                {(() => {
-                  const p = { l: 34, r: 8, t: 16, b: 36 };
-                  const iw = Math.max(40, membersSize.width - p.l - p.r);
-                  const ih = Math.max(40, membersSize.height - p.t - p.b);
-                  const x = d3
-                    .scaleBand()
-                    .domain(memberChartRows.map(d => d.member))
-                    .range([0, iw])
-                    .padding(0.28);
-                  const maxTotal = d3.max(memberChartRows, d => d.total) || 4;
-                  const y = d3.scaleLinear().domain([0, Math.max(4, maxTotal)]).nice().range([ih, 0]);
-                  const stacked = d3.stack<Record<string, any>>().keys(STAGE_ORDER)(memberChartRows);
-
-                  return (
-                    <g transform={`translate(${p.l},${p.t})`}>
-                      {y.ticks(4).map(t => (
-                        <g key={t}>
-                          <line x1={0} x2={iw} y1={y(t)} y2={y(t)} stroke="#E2E8F0" />
-                          <text x={-8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="#64748B">
-                            {t}
-                          </text>
-                        </g>
-                      ))}
-                      {stacked.map(layer =>
-                        layer.map(seg => {
-                          const h = y(seg[0]) - y(seg[1]);
-                          if (h <= 0) return null;
-                          const mName = String(seg.data.member);
-                          const count = Number(seg.data[layer.key] || 0);
-                          return (
-                            <rect
-                              key={`${layer.key}-${mName}`}
-                              className="exec-clk"
-                              x={x(mName) ?? 0}
-                              y={y(seg[1])}
-                              width={x.bandwidth()}
-                              height={Math.max(1, h - 1.5)}
-                              rx={2}
-                              fill={STAGE_HEX[layer.key] || '#64748B'}
-                              opacity={memberFilter && memberFilter !== mName ? 0.35 : 1}
-                              onClick={() => toggleFilter('member', mName)}
-                              onPointerMove={e =>
-                                showTip(e, mName, [
-                                  `${layer.key}: ${count} deals`,
-                                  `Total: ${seg.data.total} deals`
-                                ])
-                              }
-                              onPointerLeave={hideTip}
-                            />
-                          );
-                        })
-                      )}
-                      {memberChartRows.map(d => {
-                        const cx = (x(d.member) ?? 0) + x.bandwidth() / 2;
-                        const shortLabel =
-                          membersSize.width < 560
-                            ? d.member.split(' ')[0].slice(0, 7)
-                            : d.member.split(' ')[0];
-                        return (
-                          <g key={`lbl-${d.member}`}>
-                            <text
-                              x={cx}
-                              y={y(d.total) - 5}
-                              textAnchor="middle"
-                              fontSize={11}
-                              fontWeight={700}
-                              fill="#0F172A"
-                            >
-                              {d.total}
-                            </text>
-                            <text
-                              x={cx}
-                              y={ih + 18}
-                              textAnchor="middle"
-                              fontSize={11.5}
-                              fill="#64748B"
-                            >
-                              {shortLabel}
-                            </text>
-                          </g>
-                        );
-                      })}
-                    </g>
-                  );
-                })()}
-              </svg>
-            )}
-            {memberChartRows.length === 0 && !loading && (
-              <div className="exec-empty">No member deals in this view.</div>
-            )}
-          </div>
-          <div className="exec-legend">
-            {STAGE_ORDER.map(st => (
-              <span key={st}>
-                <i style={{ background: STAGE_HEX[st] }} />
-                {st}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* Win Rate Gauge */}
-        <div className="exec-card">
-          <div className="exec-hd">
-            <h2>Win rate</h2>
-            <span className="exec-sub">Won ÷ (won + lost)</span>
-          </div>
-          <div className="exec-fig sm" ref={gaugeRef}>
-            {gaugeSize.width > 0 && (
-              <svg width={gaugeSize.width} height={gaugeSize.height}>
-                {(() => {
-                  const W = gaugeSize.width;
-                  const H = gaugeSize.height;
-                  const closed = kpiStats.won.length + kpiStats.lost.length;
-                  const val = closed > 0 ? kpiStats.won.length / closed : 0;
-                  const r = Math.max(40, Math.min(W / 2 - 10, H - 36));
-                  const cx = W / 2;
-                  const cy = r + 14;
-                  const arc = d3.arc<any>().innerRadius(r * 0.72).outerRadius(r).cornerRadius(5);
-                  const bgPath = arc({ startAngle: -Math.PI / 2, endAngle: Math.PI / 2 }) || '';
-                  const fgPath = arc({ startAngle: -Math.PI / 2, endAngle: -Math.PI / 2 + Math.PI * val }) || '';
-
-                  return (
-                    <g transform={`translate(${cx},${cy})`}>
-                      <path d={bgPath} fill="#E2E8F0" />
-                      <path
-                        d={fgPath}
-                        fill="#10B981"
-                        onPointerMove={e =>
-                          showTip(e, 'Closed Deal Conversion', [
-                            `${kpiStats.won.length} won · ${kpiStats.lost.length} lost`
-                          ])
-                        }
-                        onPointerLeave={hideTip}
-                      />
-                      <text x={0} y={-8} textAnchor="middle" fontSize={32} fontWeight={800} fill="#0F172A">
-                        {closed > 0 ? `${Math.round(val * 100)}%` : '—'}
-                      </text>
-                      <text x={-r * 0.86} y={18} textAnchor="middle" fontSize={11} fill="#64748B">
-                        0%
-                      </text>
-                      <text x={r * 0.86} y={18} textAnchor="middle" fontSize={11} fill="#64748B">
-                        100%
-                      </text>
-                    </g>
-                  );
-                })()}
-              </svg>
-            )}
-          </div>
-          <div className="exec-lgl">
-            {memberWinLeaderboard.length === 0 ? (
-              <span className="exec-sub">No closed deals in this view.</span>
-            ) : (
-              memberWinLeaderboard.map(d => (
-                <div
-                  key={d.member}
-                  className={memberFilter === d.member ? 'on' : ''}
-                  onClick={() => toggleFilter('member', d.member)}
-                >
-                  <i style={{ background: '#10B981', opacity: 0.35 + 0.65 * (d.won / d.closed) }} />
-                  <span>{d.member}</span>
-                  <span className="num exec-sub">
-                    {Math.round((d.won / d.closed) * 100)}% · {d.won}/{d.closed}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Row 3: Company-wise Treemap + Monthly Area Trend */}
+      {/* Row 2: Company-wise Treemap + Monthly Area Trend */}
       <section className="exec-g2 even">
         <div className="exec-card">
           <div className="exec-hd">
@@ -1417,6 +1257,166 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
           <div className="exec-legend">
             <span><i style={{ background: '#FF6B00' }} />Deals created</span>
             <span><i style={{ background: '#10B981' }} />Deals won</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Row 3: Stage Funnel + Win Rate Gauge */}
+      <section className="exec-g2 even">
+        {/* Stage Funnel */}
+        <div className="exec-card">
+          <div className="exec-hd">
+            <h2>Stage funnel</h2>
+            <span className="exec-sub">Deals reaching each stage · click to filter</span>
+          </div>
+          <div className="exec-fig" ref={funnelRef} style={{ height: 295 }}>
+            {funnelSize.width > 0 && (
+              <svg width={funnelSize.width} height={funnelSize.height}>
+                {(() => {
+                  const W = funnelSize.width;
+                  const H = funnelSize.height;
+                  const count = funnelItems.length;
+                  const gap = 4;
+                  const rh = (H - gap * (count - 1)) / count;
+                  const cx = W / 2 + 12;
+                  const maxW = Math.max(80, W * 0.56);
+                  const mx = Math.max(1, funnelItems[0]?.reached || 1);
+
+                  return funnelItems.map((r, i) => {
+                    const nextReached = funnelItems[i + 1]?.reached ?? r.reached * 0.85;
+                    const w1 = Math.max(28, (r.reached / mx) * maxW);
+                    const w2 = Math.max(28, (nextReached / mx) * maxW);
+                    const y = i * (rh + gap);
+                    const prevReached = i > 0 ? Math.max(1, funnelItems[i - 1].reached) : Math.max(1, r.reached);
+                    const convText = i === 0 ? 'all deals' : `${Math.round((r.reached / prevReached) * 100)}% of prev`;
+                    const dimmed = Boolean(stageFilter && stageFilter !== r.stage);
+
+                    return (
+                      <g key={r.stage}>
+                        <path
+                          className="exec-clk"
+                          d={`M${cx - w1 / 2},${y} L${cx + w1 / 2},${y} L${cx + w2 / 2},${y + rh} L${cx - w2 / 2},${y + rh} Z`}
+                          fill={STAGE_HEX[r.stage] || '#64748B'}
+                          opacity={dimmed ? 0.3 : 1}
+                          onClick={() => toggleFilter('stage', r.stage)}
+                          onPointerMove={e =>
+                            showTip(e, r.stage, [
+                              `Reached: ${r.reached} deals (${convText})`,
+                              `Currently at stage: ${r.now} deals`
+                            ])
+                          }
+                          onPointerLeave={hideTip}
+                        />
+                        <text
+                          x={cx}
+                          y={y + rh / 2 + 4}
+                          textAnchor="middle"
+                          fontSize={12}
+                          fontWeight={700}
+                          fill="#FFFFFF"
+                          style={{ pointerEvents: 'none' }}
+                        >
+                          {r.reached}
+                        </text>
+                        <text
+                          x={2}
+                          y={y + rh / 2 + 4}
+                          fontSize={11.5}
+                          fontWeight={600}
+                          fill="#334155"
+                        >
+                          {r.stage}
+                        </text>
+                        {i > 0 && (
+                          <text
+                            x={W - 4}
+                            y={y + rh / 2 + 4}
+                            textAnchor="end"
+                            fontSize={11}
+                            fill="#64748B"
+                          >
+                            {Math.round((r.reached / prevReached) * 100)}%
+                          </text>
+                        )}
+                      </g>
+                    );
+                  });
+                })()}
+              </svg>
+            )}
+          </div>
+          <div className="exec-sub" style={{ marginTop: 8 }}>
+            Closed Lost: {kpiStats.lost.length} deals · Right column = stage-to-stage progression
+          </div>
+        </div>
+
+        {/* Win Rate Gauge */}
+        <div className="exec-card">
+          <div className="exec-hd">
+            <h2>Win rate</h2>
+            <span className="exec-sub">Won ÷ (won + lost)</span>
+          </div>
+          <div className="exec-fig sm" ref={gaugeRef}>
+            {gaugeSize.width > 0 && (
+              <svg width={gaugeSize.width} height={gaugeSize.height}>
+                {(() => {
+                  const W = gaugeSize.width;
+                  const H = gaugeSize.height;
+                  const closed = kpiStats.won.length + kpiStats.lost.length;
+                  const val = closed > 0 ? kpiStats.won.length / closed : 0;
+                  const r = Math.max(40, Math.min(W / 2 - 10, H - 36));
+                  const cx = W / 2;
+                  const cy = r + 14;
+                  const arc = d3.arc<any>().innerRadius(r * 0.72).outerRadius(r).cornerRadius(5);
+                  const bgPath = arc({ startAngle: -Math.PI / 2, endAngle: Math.PI / 2 }) || '';
+                  const fgPath = arc({ startAngle: -Math.PI / 2, endAngle: -Math.PI / 2 + Math.PI * val }) || '';
+
+                  return (
+                    <g transform={`translate(${cx},${cy})`}>
+                      <path d={bgPath} fill="#E2E8F0" />
+                      <path
+                        d={fgPath}
+                        fill="#10B981"
+                        onPointerMove={e =>
+                          showTip(e, 'Closed Deal Conversion', [
+                            `${kpiStats.won.length} won · ${kpiStats.lost.length} lost`
+                          ])
+                        }
+                        onPointerLeave={hideTip}
+                      />
+                      <text x={0} y={-8} textAnchor="middle" fontSize={32} fontWeight={800} fill="#0F172A">
+                        {closed > 0 ? `${Math.round(val * 100)}%` : '—'}
+                      </text>
+                      <text x={-r * 0.86} y={18} textAnchor="middle" fontSize={11} fill="#64748B">
+                        0%
+                      </text>
+                      <text x={r * 0.86} y={18} textAnchor="middle" fontSize={11} fill="#64748B">
+                        100%
+                      </text>
+                    </g>
+                  );
+                })()}
+              </svg>
+            )}
+          </div>
+          <div className="exec-lgl">
+            {memberWinLeaderboard.length === 0 ? (
+              <span className="exec-sub">No closed deals in this view.</span>
+            ) : (
+              memberWinLeaderboard.map(d => (
+                <div
+                  key={d.member}
+                  className={memberFilter === d.member ? 'on' : ''}
+                  onClick={() => toggleFilter('member', d.member)}
+                >
+                  <i style={{ background: '#10B981', opacity: 0.35 + 0.65 * (d.won / d.closed) }} />
+                  <span>{d.member}</span>
+                  <span className="num exec-sub">
+                    {Math.round((d.won / d.closed) * 100)}% · {d.won}/{d.closed}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </section>
