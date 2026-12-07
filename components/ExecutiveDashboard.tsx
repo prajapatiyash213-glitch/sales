@@ -296,9 +296,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
       const demoDone = status === 'Prospect (Meeting/Demo done)' || stageIdx >= STAGE_ORDER.indexOf('Proposal');
       const demoScheduled =
         status === 'Demo Scheduled' || demoDone || stageIdx >= STAGE_ORDER.indexOf('Pilot/POC');
-      const mql =
-        (stage !== 'Discovery' && stage !== 'Closed Lost') ||
-        ['Contacted', 'Demo Scheduled', 'Prospect (Meeting/Demo done)', 'Opportunity', 'Nurture'].includes(status);
+      const mql = status === 'Prospect (Meeting/Demo done)';
 
       return {
         id: l.id,
