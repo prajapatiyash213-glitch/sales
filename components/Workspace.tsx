@@ -1027,7 +1027,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13, background: '#FFFFFF' }}
                   >
                     {members.map(m => (
-                      <option key={m.id} value={m.id}>{nameOf(m.id)} ({m.role === 'admin' ? 'Admin' : m.role === 'manager' ? 'Manager' : 'Sales'})</option>
+                      <option key={m.id} value={m.id}>{nameOf(m.id)} ({m.role === 'admin' ? 'Admin' : m.role === 'super_admin' ? 'Super Admin' : m.role === 'manager' ? 'Manager' : 'Sales'})</option>
                     ))}
                   </select>
                 </div>

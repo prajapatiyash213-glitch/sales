@@ -16,6 +16,7 @@ const DEMO_PEOPLE: Profile[] = [
 
 export default async function AdminPage() {
   const me = await requireProfile();
+  if (me.role === 'super_admin') redirect('/executive');
   if (me.role !== 'admin' && me.role !== 'manager') redirect('/sales');
 
   const admin = createAdminClient();
@@ -27,7 +28,14 @@ export default async function AdminPage() {
   const metaMap = new Map((usersResult?.data?.users || []).map(u => [u.id, u.user_metadata || {}]));
   const people: Profile[] = ((profilesData as Profile[]) ?? [me]).map(p => {
     const meta = metaMap.get(p.id) || {};
-    const effectiveRole = p.role === 'admin' ? 'admin' : (meta.app_role === 'manager' ? 'manager' : 'member');
+    const effectiveRole =
+      p.role === 'admin'
+        ? 'admin'
+        : meta.app_role === 'super_admin'
+        ? 'super_admin'
+        : meta.app_role === 'manager'
+        ? 'manager'
+        : 'member';
     return {
       ...p,
       role: effectiveRole,

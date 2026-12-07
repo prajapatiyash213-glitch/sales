@@ -22,7 +22,14 @@ export async function inviteMember(input: { email: string; fullName: string; rol
     await assertAdmin();
     const email = input.email.trim().toLowerCase();
     const fullName = input.fullName.trim();
-    const role: Role = input.role === 'admin' ? 'admin' : (input.role === 'manager' ? 'manager' : 'member');
+    const role: Role =
+      input.role === 'admin'
+        ? 'admin'
+        : input.role === 'super_admin'
+        ? 'super_admin'
+        : input.role === 'manager'
+        ? 'manager'
+        : 'member';
     const dbRole: 'admin' | 'member' = role === 'admin' ? 'admin' : 'member';
     const password = input.password?.trim();
 
@@ -124,12 +131,18 @@ export async function resendMemberInvite(email: string): Promise<Result> {
 export async function updateMember(id: string, patch: { role?: Role; active?: boolean; full_name?: string }): Promise<Result> {
   try {
     const me = await assertAdmin();
-    if (id === me && (patch.role === 'member' || patch.role === 'manager' || patch.active === false)) {
+    if (id === me && (patch.role === 'member' || patch.role === 'manager' || patch.role === 'super_admin' || patch.active === false)) {
       return { ok: false, message: 'You cannot remove your own admin access. Ask another admin.' };
     }
     const cleanDb: { role?: 'admin' | 'member'; active?: boolean; full_name?: string } = {};
     const targetAppRole: Role | undefined = patch.role
-      ? (patch.role === 'admin' ? 'admin' : (patch.role === 'manager' ? 'manager' : 'member'))
+      ? (patch.role === 'admin'
+          ? 'admin'
+          : patch.role === 'super_admin'
+          ? 'super_admin'
+          : patch.role === 'manager'
+          ? 'manager'
+          : 'member')
       : undefined;
     if (targetAppRole) cleanDb.role = targetAppRole === 'admin' ? 'admin' : 'member';
     if (typeof patch.active === 'boolean') cleanDb.active = patch.active;

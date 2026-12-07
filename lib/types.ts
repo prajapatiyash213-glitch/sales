@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'manager' | 'member';
+export type Role = 'admin' | 'manager' | 'member' | 'super_admin';
 
 export type FollowupMedium = 'Phone' | 'Email' | 'LinkedIn' | 'WhatsApp';
 

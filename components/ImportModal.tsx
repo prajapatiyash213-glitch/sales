@@ -795,7 +795,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
                         <option value="auto">⚡ Auto (Keep from file or assign to me)</option>
                         {people.map(p => (
                           <option key={p.id} value={p.id}>
-                            {p.full_name || p.email} ({p.role === 'admin' ? 'Admin' : p.role === 'manager' ? 'Manager' : 'Sales'})
+                            {p.full_name || p.email} ({p.role === 'admin' ? 'Admin' : p.role === 'super_admin' ? 'Super Admin' : p.role === 'manager' ? 'Manager' : 'Sales'})
                           </option>
                         ))}
                       </select>

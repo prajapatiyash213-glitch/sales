@@ -29,6 +29,8 @@ export async function requireProfile(): Promise<Profile> {
   const effectiveRole: Role =
     profile.role === 'admin'
       ? 'admin'
+      : user.user_metadata?.app_role === 'super_admin'
+      ? 'super_admin'
       : user.user_metadata?.app_role === 'manager'
       ? 'manager'
       : 'member';
