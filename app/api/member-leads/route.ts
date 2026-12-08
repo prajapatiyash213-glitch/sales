@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { enrichLeadRecord } from '@/lib/metaHelper';
+import { decodeLeadComments, enrichLeadRecord, normalizePhoneForDedupe } from '@/lib/metaHelper';
 
 function getAdminClient() {
   return createAdminClient();
@@ -60,6 +60,52 @@ export async function GET(req: Request) {
     const admin = getAdminClient();
     const { searchParams } = new URL(req.url);
     const resource = searchParams.get('resource');
+
+    if (resource === 'check_duplicate') {
+      const mobile = searchParams.get('mobile') || '';
+      const excludeId = searchParams.get('excludeId') || '';
+      const normMob = normalizePhoneForDedupe(mobile);
+      if (!normMob) {
+        return NextResponse.json({ mobileMatch: null });
+      }
+
+      const PAGE = 1000;
+      let hit: any = null;
+      for (let from = 0; ; from += PAGE) {
+        let q = admin
+          .from('leads')
+          .select('id, brand, owner_id, lead_stage, comments')
+          .range(from, from + PAGE - 1);
+        if (excludeId) q = q.neq('id', excludeId);
+        const { data, error } = await q;
+        if (error) throw error;
+        const rows = data || [];
+        hit = rows.find((al: any) => {
+          const decoded = decodeLeadComments(al.comments);
+          const existingMob = decoded.meta.mobile_phone || (!decoded.meta.corporate_phone ? decoded.meta.contact_no : '');
+          return normalizePhoneForDedupe(existingMob) === normMob;
+        });
+        if (hit || rows.length < PAGE) break;
+      }
+
+      if (!hit) {
+        return NextResponse.json({ mobileMatch: null });
+      }
+      const { data: ownerProf } = await admin
+        .from('profiles')
+        .select('full_name, email')
+        .eq('id', hit.owner_id)
+        .maybeSingle();
+
+      return NextResponse.json({
+        mobileMatch: {
+          id: hit.id,
+          brand: hit.brand,
+          lead_stage: hit.lead_stage,
+          owner_name: ownerProf?.full_name || ownerProf?.email || 'another member'
+        }
+      });
+    }
 
     if (resource === 'activity') {
       if (!scope.isAdmin && !scope.isManager) {

@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { BRANDS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
 import { downloadLeadsCsv, displayCompany, fmtDate, formatMemberName, initials, isAttendedLead, isPendingFollowup, isOverdue, normalizeStageValue, normalizeStatusValue, stageColor, today } from '@/lib/format';
@@ -72,6 +72,12 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
   const [transferCompanySearch, setTransferCompanySearch] = useState('');
   const [transferFromOwner, setTransferFromOwner] = useState<string>('all');
   const [transferTargetOwner, setTransferTargetOwner] = useState<string>('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+
+  useEffect(() => {
+    setPage(1);
+  }, [q, owner, companyFilter, designationFilter, brandFilter, source, status, stage, pendingOnly, attendedOnly]);
 
   const handleBulkTransferIds = async (idsArray: string[], targetOwnerId: string, label: string) => {
     if (!canManage || idsArray.length === 0 || !targetOwnerId) return;
@@ -182,7 +188,11 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
     const p = people.find(item => item.id === id) ?? (id === me.id ? me : null);
     return formatMemberName(p, 'Unknown');
   };
-  const members = people.filter(p => p.role === 'member' || p.role === 'manager' || leads.some(l => l.owner_id === p.id));
+  const ownerIdsWithLeads = useMemo(() => new Set(leads.map(l => l.owner_id)), [leads]);
+  const members = useMemo(
+    () => people.filter(p => p.role === 'member' || p.role === 'manager' || ownerIdsWithLeads.has(p.id)),
+    [people, ownerIdsWithLeads]
+  );
 
   const companies = useMemo(() => {
     const set = new Set<string>();
@@ -274,6 +284,14 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
       );
     });
   }, [scoped, stage, brandFilter, companyFilter, designationFilter, source, status, pendingOnly, attendedOnly, q, people, me]);
+
+  const totalPages = pageSize === 0 ? 1 : Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedFiltered = useMemo(() => {
+    if (pageSize === 0) return filtered;
+    const start = (safePage - 1) * pageSize;
+    return filtered.slice(start, start + pageSize);
+  }, [filtered, safePage, pageSize]);
 
   const attendedCount = scoped.filter(isAttendedLead).length;
   const pendingCount = scoped.filter(isPendingFollowup).length;
@@ -601,16 +619,20 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     <th style={{ width: 38, textAlign: 'center' }}>
                       <input
                         type="checkbox"
-                        checked={filtered.length > 0 && selectedLeadIds.size === filtered.length}
+                        checked={pagedFiltered.length > 0 && pagedFiltered.every(l => selectedLeadIds.has(l.id))}
                         onChange={e => {
-                          if (e.target.checked) {
-                            setSelectedLeadIds(new Set(filtered.map(l => l.id)));
-                          } else {
-                            setSelectedLeadIds(new Set());
-                          }
+                          setSelectedLeadIds(prev => {
+                            const next = new Set(prev);
+                            if (e.target.checked) {
+                              pagedFiltered.forEach(l => next.add(l.id));
+                            } else {
+                              pagedFiltered.forEach(l => next.delete(l.id));
+                            }
+                            return next;
+                          });
                         }}
-                        aria-label="Select/Deselect all visible leads"
-                        title="Select / Deselect all visible leads"
+                        aria-label="Select/Deselect visible page leads"
+                        title="Select / Deselect leads on this page"
                         style={{ cursor: 'pointer', transform: 'scale(1.15)' }}
                       />
                     </th>
@@ -621,7 +643,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                   {isAdmin && <th style={{ textAlign: 'center', width: 70 }}>Action</th>}
                 </tr></thead>
                 <tbody>
-                  {filtered.map(l => (
+                  {pagedFiltered.map(l => (
                     <tr key={l.id} tabIndex={0} onClick={() => openLead(l)} onKeyDown={e => { if (e.key === 'Enter') openLead(l); }} style={selectedLeadIds.has(l.id) ? { background: '#FEF2F2' } : {}}>
                       {canManage && (
                         <td style={{ textAlign: 'center' }} onClick={e => e.stopPropagation()}>
@@ -781,7 +803,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
             </table>
           </div>
           <div className="cards">
-            {filtered.map(l => (
+            {pagedFiltered.map(l => (
               <button key={l.id} className="card" onClick={() => openLead(l)}>
                 <div className="card-top">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -852,7 +874,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
         </>
       ) : (
         <div className="lead-grid">
-          {filtered.map(l => (
+          {pagedFiltered.map(l => (
             <div key={l.id} className="grid-card" tabIndex={0} onClick={() => openLead(l)} onKeyDown={e => { if (e.key === 'Enter') openLead(l); }}>
               <div className="gc-head">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -934,6 +956,74 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           ))}
         </div>
       )}
+
+      {/* Pagination Bar */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 12,
+          marginTop: 14,
+          padding: '10px 14px',
+          background: '#FFFFFF',
+          border: '1px solid #E2E8F0',
+          borderRadius: 12
+        }}
+      >
+        <div style={{ fontSize: 13, color: '#475569', fontWeight: 600 }}>
+          Showing{' '}
+          <strong>
+            {pageSize === 0 ? 1 : (safePage - 1) * pageSize + 1}–{pageSize === 0 ? filtered.length : Math.min(safePage * pageSize, filtered.length)}
+          </strong>{' '}
+          of <strong>{filtered.length}</strong> leads
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#64748B', fontWeight: 600 }}>
+            Per page
+            <select
+              value={pageSize}
+              onChange={e => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              aria-label="Rows per page"
+              style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12.5 }}
+            >
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+              <option value={200}>200</option>
+              <option value={0}>All</option>
+            </select>
+          </label>
+          {pageSize > 0 && totalPages > 1 && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '5px 10px', fontSize: 12.5 }}
+                disabled={safePage <= 1}
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+              >
+                ← Prev
+              </button>
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: '#0F172A', padding: '0 4px' }}>
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '5px 10px', fontSize: 12.5 }}
+                disabled={safePage >= totalPages}
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+              >
+                Next →
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
     </>
   )}
 

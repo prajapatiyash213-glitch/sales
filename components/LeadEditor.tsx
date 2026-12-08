@@ -197,21 +197,21 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
 
       const normMobile = normalizePhoneForDedupe(f.mobile_phone);
       if (normMobile) {
-        const { data: allLeadsData } = await supabase.from('leads').select('id, brand, owner_id, lead_stage, comments').neq('id', lead?.id || '00000000-0000-0000-0000-000000000000').limit(2000);
-        if (allLeadsData) {
-          const phoneHit = allLeadsData.find((al: any) => {
-            const decoded = decodeLeadComments(al.comments);
-            const existingMob = decoded.meta.mobile_phone || (!decoded.meta.corporate_phone ? decoded.meta.contact_no : '');
-            return normalizePhoneForDedupe(existingMob) === normMobile;
-          });
-          if (phoneHit) {
-            const ownerName = nameOf(phoneHit.owner_id);
-            setDup(`Lead with mobile number "${f.mobile_phone}" already exists in CRM for ${phoneHit.brand}, owned by ${ownerName} (stage: ${phoneHit.lead_stage}). Press save again to proceed anyway, or change the number.`);
-            setDupAck(true);
-            setBusy(false);
-            return;
+        try {
+          const params = new URLSearchParams({ resource: 'check_duplicate', mobile: f.mobile_phone });
+          if (lead?.id) params.set('excludeId', lead.id);
+          const dupRes = await fetch(`/api/member-leads?${params.toString()}`, { cache: 'no-store' });
+          if (dupRes.ok) {
+            const dupData = await dupRes.json();
+            const phoneHit = dupData?.mobileMatch;
+            if (phoneHit) {
+              setDup(`Lead with mobile number "${f.mobile_phone}" already exists in CRM for ${phoneHit.brand}, owned by ${phoneHit.owner_name} (stage: ${phoneHit.lead_stage}). Press save again to proceed anyway, or change the number.`);
+              setDupAck(true);
+              setBusy(false);
+              return;
+            }
           }
-        }
+        } catch {}
       }
     }
 
