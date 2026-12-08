@@ -168,8 +168,9 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
   const [sourceFilter, setSourceFilter] = useState('');
   const [monthlyTarget, setMonthlyTarget] = useState<number>(20);
 
-  // Deals search & sort
+  // Deals & Company search & sort
   const [searchQuery, setSearchQuery] = useState('');
+  const [companySearch, setCompanySearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('created');
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
 
@@ -237,6 +238,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     setSolutionFilter('');
     setSourceFilter('');
     setSearchQuery('');
+    setCompanySearch('');
   };
 
   const todayDate = useMemo(() => getTodayDate(), []);
@@ -412,7 +414,6 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
   const [pieRef, pieSize] = useContainerSize<HTMLDivElement>();
   const [membersRef, membersSize] = useContainerSize<HTMLDivElement>();
   const [gaugeRef, gaugeSize] = useContainerSize<HTMLDivElement>();
-  const [treeRef, treeSize] = useContainerSize<HTMLDivElement>();
   const [trendRef, trendSize] = useContainerSize<HTMLDivElement>();
 
   // 1. Funnel data
@@ -495,33 +496,29 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
       .sort((a, b) => b.won / b.closed - a.won / a.closed);
   }, [rows]);
 
-  // 6. Treemap layout
-  const treemapLeaves = useMemo((): { leaves: d3.HierarchyRectangularNode<any>[]; maxVal: number } => {
-    if (!treeSize.width || !treeSize.height) return { leaves: [], maxVal: 1 };
+  // 6. Company-wise list data
+  const companyListData = useMemo(() => {
     const names = Array.from(new Set(rowsForCompanies.map(d => d.company)));
-    const children = names
+    const items = names
       .map(company => {
         const list = rowsForCompanies.filter(d => d.company === company);
         return {
           company,
           value: list.length,
+          connected: list.filter(d => d.engaged).length,
+          mql: list.filter(d => d.mql).length,
           open: list.filter(d => OPEN_STAGES.has(d.stage)).length,
           won: list.filter(d => WON_STAGES.has(d.stage)).length
         };
       })
-      .filter(d => d.value > 0);
+      .filter(d => d.value > 0)
+      .sort((a, b) => b.value - a.value || a.company.localeCompare(b.company));
 
-    if (children.length === 0) return { leaves: [], maxVal: 1 };
-
-    const root = d3
-      .hierarchy<any>({ children })
-      .sum(d => d.value || 0)
-      .sort((a, b) => (b.value || 0) - (a.value || 0));
-
-    const laidOut = d3.treemap<any>().size([treeSize.width, treeSize.height]).paddingInner(4).round(true)(root);
-    const maxVal = d3.max(children, d => d.value) || 1;
-    return { leaves: laidOut.leaves(), maxVal };
-  }, [rowsForCompanies, treeSize.width, treeSize.height]);
+    const maxVal = d3.max(items, d => d.value) || 1;
+    const needle = companySearch.trim().toLowerCase();
+    const visible = needle ? items.filter(d => d.company.toLowerCase().includes(needle)) : items;
+    return { items: visible, totalCount: items.length, maxVal };
+  }, [rowsForCompanies, companySearch]);
 
   // 7. Monthly trend (12 months) & Monthly MQL target tracker (across all months)
   const monthlyTrend = useMemo(() => {
@@ -1066,77 +1063,85 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         </div>
       </section>
 
-      {/* Row 2: Company-wise Treemap + Monthly Area Trend */}
+      {/* Row 2: Company-wise List + Monthly Area Trend */}
       <section className="exec-g2 even">
         <div className="exec-card">
-          <div className="exec-hd">
-            <h2>Company-wise deals</h2>
-            <span className="exec-sub">Treemap · size = number of deals</span>
+          <div className="exec-hd" style={{ alignItems: 'center' }}>
+            <div>
+              <h2>Company-wise deals</h2>
+              <span className="exec-sub">
+                {companyListData.items.length} of {companyListData.totalCount} companies · click to filter
+              </span>
+            </div>
+            <input
+              type="search"
+              className="exec-search"
+              style={{ minHeight: 32, width: 175, fontSize: 12.5, padding: '0 10px' }}
+              placeholder="Search company…"
+              value={companySearch}
+              onChange={e => setCompanySearch(e.target.value)}
+            />
           </div>
-          <div className="exec-fig" ref={treeRef} style={{ height: 280 }}>
-            {treeSize.width > 0 && treemapLeaves.leaves.length > 0 && (
-              <svg width={treeSize.width} height={treeSize.height}>
-                {treemapLeaves.leaves.map(leaf => {
-                  const d = leaf.data as { company: string; value: number; open: number; won: number };
-                  const w = Math.max(0, leaf.x1 - leaf.x0);
-                  const h = Math.max(0, leaf.y1 - leaf.y0);
-                  const ratio = d.value / treemapLeaves.maxVal;
-                  const fillColor = d3.interpolateRgb('#FFF0E5', '#FF6B00')(0.25 + ratio * 0.75);
-                  const darkText = ratio < 0.42;
-
-                  return (
-                    <g
-                      key={d.company}
-                      className="exec-clk"
-                      opacity={companyFilter && companyFilter !== d.company ? 0.35 : 1}
-                      onClick={() => toggleFilter('company', d.company)}
-                      onPointerMove={e =>
-                        showTip(e, d.company, [
-                          `${d.value} deals`,
-                          `Open ${d.open} · Won ${d.won}`
-                        ])
-                      }
-                      onPointerLeave={hideTip}
-                    >
-                      <rect
-                        x={leaf.x0}
-                        y={leaf.y0}
-                        width={w}
-                        height={h}
-                        rx={6}
-                        fill={fillColor}
-                        stroke="#FFFFFF"
-                        strokeWidth={1}
-                      />
-                      {w > 72 && h > 36 && (
-                        <>
-                          <text
-                            x={leaf.x0 + 8}
-                            y={leaf.y0 + 18}
-                            fontSize={12}
-                            fontWeight={700}
-                            fill={darkText ? '#0F172A' : '#FFFFFF'}
-                          >
-                            {d.company.length * 7 > w - 14 ? `${d.company.slice(0, Math.max(4, Math.floor((w - 20) / 7)))}…` : d.company}
-                          </text>
-                          <text
-                            x={leaf.x0 + 8}
-                            y={leaf.y0 + 34}
-                            fontSize={11}
-                            fill={darkText ? '#64748B' : 'rgba(255,255,255,0.9)'}
-                          >
-                            {d.value} deals
-                          </text>
-                        </>
-                      )}
-                    </g>
-                  );
-                })}
-              </svg>
-            )}
-            {treemapLeaves.leaves.length === 0 && !loading && (
-              <div className="exec-empty">No company deals in this view.</div>
-            )}
+          <div className="exec-scroll" style={{ maxHeight: 305, overflowY: 'auto' }}>
+            <table className="exec-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 30 }}>#</th>
+                  <th>Company</th>
+                  <th style={{ minWidth: 110 }}>Deals</th>
+                  <th className="r">Connected</th>
+                  <th className="r">MQL</th>
+                  <th className="r">Won</th>
+                </tr>
+              </thead>
+              <tbody>
+                {companyListData.items.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="exec-sub">
+                      {loading ? 'Loading companies…' : 'No company deals match this filter.'}
+                    </td>
+                  </tr>
+                ) : (
+                  companyListData.items.map((d, idx) => {
+                    const isSelected = companyFilter === d.company;
+                    const pct = Math.round((d.value / companyListData.maxVal) * 100);
+                    return (
+                      <tr
+                        key={d.company}
+                        style={{
+                          cursor: 'pointer',
+                          background: isSelected ? '#FFF7ED' : undefined
+                        }}
+                        onClick={() => toggleFilter('company', d.company)}
+                        title={`Click to filter by ${d.company}`}
+                      >
+                        <td className="num exec-sub">{idx + 1}</td>
+                        <td>
+                          <strong style={{ color: isSelected ? '#C2410C' : undefined }}>
+                            {d.company}
+                          </strong>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span className="num" style={{ fontWeight: 700, minWidth: 26 }}>
+                              {d.value}
+                            </span>
+                            <div className="exec-bar" style={{ flex: 1, marginTop: 0, height: 5 }}>
+                              <i style={{ width: `${pct}%`, background: '#FF6B00' }} />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="r num">{d.connected}</td>
+                        <td className="r num">{d.mql}</td>
+                        <td className="r num" style={{ color: d.won > 0 ? '#059669' : undefined, fontWeight: d.won > 0 ? 700 : undefined }}>
+                          {d.won}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
 
