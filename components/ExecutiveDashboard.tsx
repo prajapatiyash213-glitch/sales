@@ -23,7 +23,9 @@ interface Props {
 
 interface DealRow {
   id: string;
+  name: string;
   company: string;
+  designation: string;
   member: string;
   ownerId: string;
   stage: string;
@@ -42,7 +44,7 @@ interface DealRow {
 }
 
 type PeriodKey = 'month' | '365' | 'fy' | 'q' | '90' | '30' | 'all';
-type SortKey = 'company' | 'member' | 'solution' | 'stage' | 'status' | 'created' | 'next';
+type SortKey = 'name' | 'company' | 'designation' | 'member' | 'solution' | 'stage' | 'status' | 'created' | 'next';
 
 const DAY_MS = 86400000;
 
@@ -283,9 +285,14 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         status === 'Demo Scheduled' || demoDone || stageIdx >= STAGE_ORDER.indexOf('Pilot/POC');
       const mql = status === 'Prospect (Meeting/Demo done)';
 
+      const name = [l.first_name, l.last_name].filter(Boolean).join(' ').trim() || l.email || '—';
+      const designation = (l.designation || '').trim() || '—';
+
       return {
         id: l.id,
+        name,
         company,
+        designation,
         member,
         ownerId: l.owner_id,
         stage,
@@ -598,7 +605,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     const list = rows.filter(
       d =>
         !needle ||
-        `${d.company} ${d.member} ${d.solution} ${d.source} ${d.stage} ${d.status}`
+        `${d.name} ${d.company} ${d.designation} ${d.member} ${d.solution} ${d.source} ${d.stage} ${d.status}`
           .toLowerCase()
           .includes(needle)
     );
@@ -1643,7 +1650,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
             type="search"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search company, member, solution, source…"
+            placeholder="Search name, company, designation, member…"
           />
         </div>
         <div className="exec-scroll">
@@ -1651,9 +1658,10 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
             <thead>
               <tr>
                 {([
+                  ['name', 'Name'],
                   ['company', 'Company'],
+                  ['designation', 'Designation'],
                   ['member', 'Member'],
-                  ['solution', 'Solution'],
                   ['stage', 'Stage'],
                   ['status', 'Status'],
                   ['created', 'Created'],
@@ -1673,14 +1681,15 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
             <tbody>
               {sortedDeals.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="exec-sub">No matching deals found.</td>
+                  <td colSpan={8} className="exec-sub">No matching deals found.</td>
                 </tr>
               ) : (
                 sortedDeals.slice(0, 50).map(d => (
                   <tr key={d.id}>
+                    <td><strong>{d.name}</strong></td>
                     <td><strong>{d.company}</strong></td>
+                    <td>{d.designation}</td>
                     <td>{d.member}</td>
-                    <td>{d.solution}</td>
                     <td>
                       <span
                         className={`exec-pill ${WON_STAGES.has(d.stage) ? 'won' : d.stage === 'Closed Lost' ? 'lost' : ''}`}
