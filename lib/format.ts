@@ -89,17 +89,9 @@ export function isPendingFollowup(l: Lead): boolean {
   const hasFollowup2Taken = !!(l.followup2_comments && l.followup2_comments.trim());
   if (hasFollowup2Taken) return false;
 
-  const t = today();
-  const firstConnect = l.connect_date || (l as any).date_of_connect;
-  const oneWeekAfterConnect = firstConnect ? addDays(firstConnect, 7) : null;
-
-  // 1. Follow 1 (connect_date) ke 1 week (7 days) baad follow-up pending me chala jaye
-  const isOneWeekAfterFollow1 = !!oneWeekAfterConnect && oneWeekAfterConnect <= t;
-
-  // 2. Agar specific follow-up 2 date set ki gayi ho aur wo date aa chuki ho ya nikal chuki ho
-  const isFollowup2DateDue = !!l.followup2_date && l.followup2_date <= t;
-
-  return isOneWeekAfterFollow1 || isFollowup2DateDue;
+  // Follow-up due sirf tabhi hoga jab Follow-up Date explicitly set ho aur wo aaj ya usse pehle ki ho
+  if (!l.followup2_date) return false;
+  return l.followup2_date.slice(0, 10) <= today();
 }
 
 export const isOverdue = isPendingFollowup;

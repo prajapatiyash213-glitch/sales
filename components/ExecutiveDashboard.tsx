@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { STAGES } from '@/lib/constants';
 import {
-  addDays,
   displayCompany,
   fmtDate,
   formatMemberName,
@@ -266,14 +265,9 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
       const created = parseYmd(l.lead_date) || parseYmd(l.created_at) || todayDate;
 
       const hasFollowup2Taken = Boolean(l.followup2_comments && l.followup2_comments.trim());
-      const firstConnect = (l.connect_date || (l as any).date_of_connect || '').slice(0, 10);
       let nextYmd = '';
-      if (!hasFollowup2Taken && OPEN_STAGES.has(stage) && !['Opportunity', 'Postponed', 'Junk Lead'].includes(status)) {
-        if (l.followup2_date) {
-          nextYmd = l.followup2_date.slice(0, 10);
-        } else if (firstConnect) {
-          nextYmd = addDays(firstConnect, 7);
-        }
+      if (!hasFollowup2Taken && OPEN_STAGES.has(stage) && !['Opportunity', 'Postponed', 'Junk Lead'].includes(status) && l.followup2_date) {
+        nextYmd = l.followup2_date.slice(0, 10);
       }
       const next = nextYmd ? parseYmd(nextYmd) : null;
       const overdue = OPEN_STAGES.has(stage) && isPendingFollowup(l);
