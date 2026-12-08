@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { requireProfile } from '@/lib/auth';
 import AppHeader from '@/components/AppHeader';
 import ExecutiveDashboard from '@/components/ExecutiveDashboard';
+import './executive.css';
 
 export const dynamic = 'force-dynamic';
 

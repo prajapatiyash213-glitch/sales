@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { insertLeadWithFallback, updateLeadWithFallback } from '@/lib/leadsRepo';
 import {
   cleanValue,
   encodeLeadComments,
@@ -200,21 +201,7 @@ export async function POST(req: Request) {
         }
 
         if (Object.keys(patch).length > 0) {
-          let { data: updatedData, error: updateErr } = await supabase.from('leads').update(patch).eq('id', existing.id).select().single();
-          if (updateErr && (updateErr.code === 'PGRST204' || updateErr.message?.includes('column') || updateErr.message?.includes('company'))) {
-            const fallbackPatch = { ...patch };
-            delete fallbackPatch.first_name;
-            delete fallbackPatch.last_name;
-            delete fallbackPatch.designation;
-            delete fallbackPatch.mobile_phone;
-            delete fallbackPatch.corporate_phone;
-            delete fallbackPatch.contact_no;
-            if (updateErr.message?.includes('company')) delete fallbackPatch.company;
-            if (Object.keys(fallbackPatch).length > 0) {
-              const retry = await supabase.from('leads').update(fallbackPatch).eq('id', existing.id).select().single();
-              updatedData = retry.data;
-            }
-          }
+          const { data: updatedData } = await updateLeadWithFallback(supabase, existing.id, patch, true);
           const finalLead = enrichLeadRecord(updatedData || { ...rawExisting, ...patch });
           return NextResponse.json({ success: true, updated: true, lead: finalLead });
         } else {
@@ -223,20 +210,7 @@ export async function POST(req: Request) {
       }
     }
 
-    let { data, error } = await supabase.from('leads').insert(payload).select().single();
-    if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-      const fallbackPayload = { ...payload };
-      delete fallbackPayload.first_name;
-      delete fallbackPayload.last_name;
-      delete fallbackPayload.designation;
-      delete fallbackPayload.mobile_phone;
-      delete fallbackPayload.corporate_phone;
-      delete fallbackPayload.contact_no;
-      if (error.message?.includes('company')) delete fallbackPayload.company;
-      const retry = await supabase.from('leads').insert(fallbackPayload).select().single();
-      error = retry.error;
-      data = retry.data;
-    }
+    const { data, error } = await insertLeadWithFallback(supabase, payload);
     if (error) throw error;
 
     const returnLead = enrichLeadRecord(data || payload);
@@ -309,19 +283,7 @@ export async function PATCH(req: Request) {
     delete dbPatch.mobilePhone;
     delete dbPatch.corporatePhone;
 
-    let { error } = await supabase.from('leads').update(dbPatch).eq('id', id);
-    if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-      const fallback = { ...dbPatch };
-      delete fallback.first_name;
-      delete fallback.last_name;
-      delete fallback.designation;
-      delete fallback.mobile_phone;
-      delete fallback.corporate_phone;
-      delete fallback.contact_no;
-      if (error.message?.includes('company')) delete fallback.company;
-      const retry = await supabase.from('leads').update(fallback).eq('id', id);
-      error = retry.error;
-    }
+    const { error } = await updateLeadWithFallback(supabase, id, dbPatch, false);
     if (error) throw error;
 
     return NextResponse.json({ success: true });

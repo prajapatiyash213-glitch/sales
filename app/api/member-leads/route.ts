@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { decodeLeadComments, enrichLeadRecord, normalizePhoneForDedupe } from '@/lib/metaHelper';
+import {
+  insertLeadsBatchWithFallback,
+  insertLeadWithFallback,
+  updateLeadWithFallback
+} from '@/lib/leadsRepo';
 
 function getAdminClient() {
   return createAdminClient();
@@ -140,14 +145,23 @@ export async function GET(req: Request) {
     }
     const all: any[] = [];
     const PAGE = 1000;
+    const ownerIdsFilter =
+      !scope.isAdmin && !scope.isManager && scope.allowedCompanySet.size === 0
+        ? Array.from(scope.allowedMemberSet)
+        : null;
+
     for (let from = 0; ; from += PAGE) {
-      const { data, error } = await admin
+      let query = admin
         .from('leads')
         .select('*')
         .order('lead_date', { ascending: false })
         .order('created_at', { ascending: false })
         .order('id', { ascending: true })
         .range(from, from + PAGE - 1);
+      if (ownerIdsFilter && ownerIdsFilter.length > 0) {
+        query = query.in('owner_id', ownerIdsFilter);
+      }
+      const { data, error } = await query;
       if (error) throw error;
       all.push(...(data || []));
       if (!data || data.length < PAGE) break;
@@ -197,45 +211,13 @@ export async function PATCH(req: Request) {
       delete safePatch.owner_id;
     }
 
-    let { data: updated, error } = await admin
-      .from('leads')
-      .update(safePatch)
-      .eq('id', id)
-      .select()
-      .maybeSingle();
-
-    if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-      const fallback = { ...safePatch };
-      delete fallback.first_name;
-      delete fallback.last_name;
-      delete fallback.designation;
-      delete fallback.mobile_phone;
-      delete fallback.corporate_phone;
-      delete fallback.contact_no;
-      if (error.message?.includes('company')) delete fallback.company;
-      const retry = await admin.from('leads').update(fallback).eq('id', id).select().maybeSingle();
-      error = retry.error;
-      updated = retry.data;
-    }
-
+    const { data: updated, error } = await updateLeadWithFallback(admin, id, safePatch, true);
     if (error) throw error;
     return NextResponse.json({ success: true, lead: updated });
   } catch (err: any) {
     console.error('[API /api/member-leads PATCH Error]:', err);
     return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500 });
   }
-}
-
-function stripFallbackColumns(row: Record<string, any>, errMessage?: string) {
-  const copy = { ...row };
-  delete copy.first_name;
-  delete copy.last_name;
-  delete copy.designation;
-  delete copy.mobile_phone;
-  delete copy.corporate_phone;
-  delete copy.contact_no;
-  if (errMessage?.includes('company')) delete copy.company;
-  return copy;
 }
 
 export async function POST(req: Request) {
@@ -267,29 +249,14 @@ export async function POST(req: Request) {
 
     if (body.action === 'create_lead') {
       const payload = body.payload || {};
-      let { data, error } = await admin.from('leads').insert(payload).select().maybeSingle();
-      if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-        const fallback = stripFallbackColumns(payload, error.message);
-        const retry = await admin.from('leads').insert(fallback).select().maybeSingle();
-        error = retry.error;
-        data = retry.data;
-      }
+      const { data, error } = await insertLeadWithFallback(admin, payload);
       if (error) throw error;
       return NextResponse.json({ success: true, lead: data });
     }
 
     if (body.action === 'import_leads') {
       const rows: any[] = Array.isArray(body.rows) ? body.rows : [];
-      if (!rows.length) {
-        return NextResponse.json({ success: true, leads: [] });
-      }
-      let { data, error } = await admin.from('leads').insert(rows).select();
-      if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-        const fallbackRows = rows.map(r => stripFallbackColumns(r, error?.message));
-        const retry = await admin.from('leads').insert(fallbackRows).select();
-        error = retry.error;
-        data = retry.data;
-      }
+      const { data, error } = await insertLeadsBatchWithFallback(admin, rows);
       if (error) throw error;
       return NextResponse.json({ success: true, leads: data || [] });
     }

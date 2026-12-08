@@ -11,5 +11,5 @@
     "outDir": ".test-dist",
     "rootDir": "."
   },
-  "include": ["tests/**/*.ts", "lib/format.ts", "lib/metaHelper.ts", "lib/constants.ts", "lib/types.ts"]
+  "include": ["tests/**/*.ts", "lib/format.ts", "lib/metaHelper.ts", "lib/executiveMetrics.ts", "lib/leadsRepo.ts", "lib/constants.ts", "lib/types.ts"]
 }

@@ -5,6 +5,7 @@ import type { Lead } from '@/lib/types';
 import { enrichLeadRecord, isValidContactNo } from '@/lib/metaHelper';
 
 const PAGE = 1000;
+const FOCUS_RELOAD_COOLDOWN_MS = 25000;
 
 export function useLeads(options?: { useMemberScope?: boolean }) {
   const useMemberScope = Boolean(options?.useMemberScope);
@@ -14,9 +15,13 @@ export function useLeads(options?: { useMemberScope?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(false);
+  const lastLoadedAt = useRef(0);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (opts?: { background?: boolean }) => {
     if (inFlight.current) return;
+    if (opts?.background && Date.now() - lastLoadedAt.current < FOCUS_RELOAD_COOLDOWN_MS) {
+      return;
+    }
     inFlight.current = true;
     try {
       const all: Lead[] = [];
@@ -96,13 +101,14 @@ export function useLeads(options?: { useMemberScope?: boolean }) {
       setLeads(prev => {
         if (prev.length === 0) return enriched;
         const newMap = new Map(enriched.map(l => [l.id, l]));
-        // Keep existing leads in their EXACT current table position, updated with new data
-        const updated = prev.map(p => newMap.get(p.id) || p);
+        // Keep existing leads in their current position, dropping any deleted/unassigned leads
+        const updated = prev.filter(p => newMap.has(p.id)).map(p => newMap.get(p.id)!);
         // Prepend any brand-new leads created
         const prevIds = new Set(prev.map(p => p.id));
         const brandNew = enriched.filter(l => !prevIds.has(l.id));
         return [...brandNew, ...updated];
       });
+      lastLoadedAt.current = Date.now();
       setError(null);
       setLoading(false);
     } finally {
@@ -116,7 +122,7 @@ export function useLeads(options?: { useMemberScope?: boolean }) {
     // Backup sync every 60s when tab is visible; primary updates arrive via Supabase Realtime & focus
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        reload();
+        reload({ background: true });
       }
     }, 60000);
 
@@ -124,10 +130,10 @@ export function useLeads(options?: { useMemberScope?: boolean }) {
       .channel('leads-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, () => {
         if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(reload, 300);
+        timer.current = setTimeout(() => reload(), 300);
       })
       .subscribe();
-    const onFocus = () => reload();
+    const onFocus = () => reload({ background: true });
     window.addEventListener('focus', onFocus);
     return () => {
       clearInterval(interval);
