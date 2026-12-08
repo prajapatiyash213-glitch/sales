@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 type CookieToSet = { name: string; value: string; options: CookieOptions };
 
-const PUBLIC_PATHS = ['/login', '/forgot-password', '/auth/confirm', '/auth/signout', '/account/set-password', '/api/sales-leads'];
+const PUBLIC_PATHS = ['/login', '/forgot-password', '/auth/confirm', '/auth/signout', '/account/set-password'];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -43,6 +43,9 @@ export async function middleware(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user && !isPublic) {
+    if (path.startsWith('/api/')) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     url.search = path !== '/' ? `?next=${encodeURIComponent(path)}` : '';

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import {
   cleanValue,
   encodeLeadComments,
@@ -19,59 +20,83 @@ import {
   isValidContactNo
 } from '@/lib/metaHelper';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://takqbngsfdwburtujtsc.supabase.co';
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  Buffer.from('c2Jfc2VjcmV0X3J2RWtuazdLRkRZZC1wR0FHTDNQLVFfekw2bTkyRUY=', 'base64').toString('utf-8');
+const PAGE_SIZE = 1000;
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-};
+async function getSessionActor() {
+  const supabase = createClient();
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
+  if (!user) return null;
 
-function getAdminClient() {
-  return createClient(SUPABASE_URL, SUPABASE_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-}
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('id, role, active')
+    .eq('id', user.id)
+    .single();
+  if (!profile || !profile.active) return null;
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: corsHeaders });
+  const isAdmin = profile.role === 'admin';
+  const isSuperAdmin = !isAdmin && user.user_metadata?.app_role === 'super_admin';
+  const isManager = !isAdmin && !isSuperAdmin && (profile.role === 'manager' || user.user_metadata?.app_role === 'manager');
+
+  return { userId: user.id, isAdmin, isManager, isSuperAdmin };
 }
 
 export async function GET() {
   try {
-    const supabase = getAdminClient();
-    const [profRes, leadsRes] = await Promise.all([
-      supabase.from('profiles').select('id, email, full_name, role'),
-      supabase.from('leads').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }),
-    ]);
+    const actor = await getSessionActor();
+    if (!actor) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!actor.isAdmin && !actor.isManager) {
+      return NextResponse.json({ error: 'Forbidden: Admin or Manager access required' }, { status: 403 });
+    }
 
+    const supabase = createAdminClient();
+    const profRes = await supabase.from('profiles').select('id, email, full_name, role, active');
     if (profRes.error) throw profRes.error;
-    if (leadsRes.error) throw leadsRes.error;
 
-    const enrichedLeads = (leadsRes.data || []).map((l: any) => enrichLeadRecord(l));
+    const allRows: any[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const leadsRes = await supabase
+        .from('leads')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+      if (leadsRes.error) throw leadsRes.error;
+      const chunk = leadsRes.data || [];
+      allRows.push(...chunk);
+      if (chunk.length < PAGE_SIZE) break;
+    }
 
-    return NextResponse.json(
-      { profiles: profRes.data || [], leads: enrichedLeads },
-      { headers: corsHeaders }
-    );
+    const enrichedLeads = allRows.map((l: any) => enrichLeadRecord(l));
+    return NextResponse.json({ profiles: profRes.data || [], leads: enrichedLeads });
   } catch (err: any) {
     console.error('[API /api/sales-leads GET Error]:', err);
-    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500, headers: corsHeaders });
+    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500 });
   }
 }
 
 export async function POST(req: Request) {
   try {
+    const actor = await getSessionActor();
+    if (!actor) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!actor.isAdmin && !actor.isManager) {
+      return NextResponse.json({ error: 'Forbidden: Admin or Manager access required' }, { status: 403 });
+    }
+
     const body = await req.json();
-    const supabase = getAdminClient();
+    const supabase = createAdminClient();
 
     const cleanEmail = sanitizeAndExtractEmail(body.email);
     if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
       return NextResponse.json(
         { error: 'Valid email address is required (violates email_format: name@domain.com)' },
-        { status: 400, headers: corsHeaders }
+        { status: 400 }
       );
     }
 
@@ -115,7 +140,7 @@ export async function POST(req: Request) {
       email: cleanEmail,
       company: company,
       brand: body.brand || 'Tecnoprism',
-      owner_id: body.owner_id || 'e1914945-b140-46b6-b13d-82b45f053f24',
+      owner_id: body.owner_id || actor.userId,
       lead_date: parseFlexibleDate(body.lead_date) || new Date().toISOString().split('T')[0],
       lead_source: body.lead_source || 'Inbound - Referral',
       lead_stage: body.lead_stage || 'Discovery',
@@ -191,9 +216,9 @@ export async function POST(req: Request) {
             }
           }
           const finalLead = enrichLeadRecord(updatedData || { ...rawExisting, ...patch });
-          return NextResponse.json({ success: true, updated: true, lead: finalLead }, { headers: corsHeaders });
+          return NextResponse.json({ success: true, updated: true, lead: finalLead });
         } else {
-          return NextResponse.json({ success: true, duplicate: true, lead: existing }, { headers: corsHeaders });
+          return NextResponse.json({ success: true, duplicate: true, lead: existing });
         }
       }
     }
@@ -215,18 +240,26 @@ export async function POST(req: Request) {
     if (error) throw error;
 
     const returnLead = enrichLeadRecord(data || payload);
-    return NextResponse.json({ success: true, lead: returnLead }, { headers: corsHeaders });
+    return NextResponse.json({ success: true, lead: returnLead });
   } catch (err: any) {
     console.error('[API /api/sales-leads POST Error]:', err);
-    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500, headers: corsHeaders });
+    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500 });
   }
 }
 
 export async function PATCH(req: Request) {
   try {
+    const actor = await getSessionActor();
+    if (!actor) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!actor.isAdmin && !actor.isManager) {
+      return NextResponse.json({ error: 'Forbidden: Admin or Manager access required' }, { status: 403 });
+    }
+
     const { id, patch } = await req.json();
     if (!id || !patch) {
-      return NextResponse.json({ error: 'Missing id or patch' }, { status: 400, headers: corsHeaders });
+      return NextResponse.json({ error: 'Missing id or patch' }, { status: 400 });
     }
 
     const sanitized: any = { ...patch };
@@ -235,7 +268,7 @@ export async function PATCH(req: Request) {
     if ('followup2_date' in sanitized) sanitized.followup2_date = parseFlexibleDate(sanitized.followup2_date);
     if ('lead_date' in sanitized) sanitized.lead_date = parseFlexibleDate(sanitized.lead_date) || new Date().toISOString().split('T')[0];
 
-    const supabase = getAdminClient();
+    const supabase = createAdminClient();
 
     // Check if patch modifies metadata fields; if so, also encode into comments
     const hasMetaChanges = 'contact_no' in sanitized || 'contactNo' in sanitized ||
@@ -291,23 +324,30 @@ export async function PATCH(req: Request) {
     }
     if (error) throw error;
 
-    return NextResponse.json({ success: true }, { headers: corsHeaders });
+    return NextResponse.json({ success: true });
   } catch (err: any) {
     console.error('[API /api/sales-leads PATCH Error]:', err);
-    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500, headers: corsHeaders });
+    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500 });
   }
 }
 
-export async function DELETE(req: Request) {
+export async function DELETE() {
   try {
-    const supabase = getAdminClient();
-    // Wipe all leads from table
+    const actor = await getSessionActor();
+    if (!actor) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!actor.isAdmin) {
+      return NextResponse.json({ error: 'Forbidden: Only administrators can clear all leads.' }, { status: 403 });
+    }
+
+    const supabase = createAdminClient();
     const { error } = await supabase.from('leads').delete().neq('id', '00000000-0000-0000-0000-000000000000');
     if (error) throw error;
 
-    return NextResponse.json({ success: true, message: 'All leads successfully deleted' }, { headers: corsHeaders });
+    return NextResponse.json({ success: true, message: 'All leads successfully deleted' });
   } catch (err: any) {
     console.error('[API /api/sales-leads DELETE Error]:', err);
-    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500, headers: corsHeaders });
+    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500 });
   }
 }
