@@ -1731,7 +1731,8 @@ textarea {
 .exec-hm {
   border-collapse: collapse;
   width: 100%;
-  font-size: 13.5px;
+  min-width: 0;
+  font-size: 13px;
 }
 
 .exec-table th,
