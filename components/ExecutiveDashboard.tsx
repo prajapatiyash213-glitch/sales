@@ -2,10 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
-import { STAGES } from '@/lib/constants';
 import {
   displayCompany,
-  fmtDate,
   formatMemberName,
   getNextDueFollowupDate,
   isAttendedLead,
@@ -14,115 +12,33 @@ import {
   normalizeStatusValue
 } from '@/lib/format';
 import type { Lead, Profile } from '@/lib/types';
+import {
+  CATEGORICAL_PALETTE,
+  DAY_MS,
+  FUNNEL_STAGES,
+  OPEN_STAGES,
+  PERIOD_LABELS,
+  STAGE_HEX,
+  STAGE_ORDER,
+  WON_STAGES,
+  formatMonthLabel,
+  getTodayDate,
+  parseYmd,
+  pctText,
+  startOfPeriod,
+  type DealRow,
+  type PeriodKey,
+  type SortKey
+} from './executive/executiveTypes';
+import CompanyDealsCard from './executive/CompanyDealsCard';
+import FollowUpsCard from './executive/FollowUpsCard';
+import MonthlyMqlTrackCard from './executive/MonthlyMqlTrackCard';
+import DealsReadOnlyCard from './executive/DealsReadOnlyCard';
 
 interface Props {
   me: Profile;
   initialLeads?: Lead[];
   initialProfiles?: Profile[];
-}
-
-interface DealRow {
-  id: string;
-  name: string;
-  company: string;
-  designation: string;
-  member: string;
-  ownerId: string;
-  stage: string;
-  status: string;
-  solution: string;
-  source: string;
-  created: Date;
-  createdYmd: string;
-  next: Date | null;
-  nextYmd: string;
-  overdue: boolean;
-  engaged: boolean;
-  demoScheduled: boolean;
-  demoDone: boolean;
-  mql: boolean;
-}
-
-type PeriodKey = 'month' | '365' | 'fy' | 'q' | '90' | '30' | 'all';
-type SortKey = 'name' | 'company' | 'designation' | 'member' | 'solution' | 'stage' | 'status' | 'created' | 'next';
-
-const DAY_MS = 86400000;
-
-const STAGE_ORDER = STAGES.map(s => s.key);
-const FUNNEL_STAGES = STAGE_ORDER.filter(k => k !== 'Closed Lost');
-const OPEN_STAGES = new Set(['Discovery', 'Qualified', 'Opportunity', 'Pilot/POC', 'Proposal', 'Value Negotiation']);
-const WON_STAGES = new Set(['Closed Won', 'Client']);
-
-const STAGE_HEX: Record<string, string> = {
-  Discovery: '#64748B',
-  Qualified: '#0EA5E9',
-  Opportunity: '#3B82F6',
-  'Pilot/POC': '#6366F1',
-  Proposal: '#F59E0B',
-  'Value Negotiation': '#EC4899',
-  'Closed Lost': '#94A3B8',
-  'Closed Won': '#10B981',
-  Client: '#059669'
-};
-
-const CATEGORICAL_PALETTE = [
-  '#FF6B00', // Tecnoprism primary orange
-  '#0EA5E9', // sky blue
-  '#6366F1', // indigo
-  '#10B981', // emerald
-  '#EC4899', // pink
-  '#D97706', // amber
-  '#3B82F6', // blue
-  '#8B5CF6'  // violet
-];
-
-const PERIOD_LABELS: Record<PeriodKey, string> = {
-  month: 'This month',
-  '30': 'Last 30 days',
-  q: 'This quarter',
-  '90': 'Last 90 days',
-  fy: 'This FY (from 1 Apr)',
-  '365': 'Last 12 months',
-  all: 'All time'
-};
-
-function formatMonthLabel(ym: string): string {
-  const [y, m] = ym.split('-').map(Number);
-  if (!y || !m) return ym;
-  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-}
-
-function parseYmd(s: string | null | undefined): Date | null {
-  if (!s) return null;
-  const clean = s.trim().slice(0, 10);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
-  if (!match) return null;
-  const y = Number(match[1]);
-  const m = Number(match[2]);
-  const d = Number(match[3]);
-  const dt = new Date(y, m - 1, d);
-  if (Number.isNaN(dt.getTime())) return null;
-  return dt;
-}
-
-function getTodayDate(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
-function startOfPeriod(period: PeriodKey, todayDate: Date): Date | null {
-  if (period === 'all') return null;
-  if (period === 'month') {
-    return new Date(todayDate.getFullYear(), todayDate.getMonth(), 1);
-  }
-  if (period === 'fy') {
-    const y = todayDate.getMonth() >= 3 ? todayDate.getFullYear() : todayDate.getFullYear() - 1;
-    return new Date(y, 3, 1);
-  }
-  if (period === 'q') {
-    return new Date(todayDate.getFullYear(), Math.floor(todayDate.getMonth() / 3) * 3, 1);
-  }
-  return new Date(todayDate.getTime() - Number(period) * DAY_MS);
 }
 
 function useContainerSize<T extends HTMLElement>() {
@@ -147,10 +63,6 @@ function useContainerSize<T extends HTMLElement>() {
   }, []);
 
   return [ref, size] as const;
-}
-
-function pctText(part: number, total: number): string {
-  return total > 0 ? `${Math.round((part / total) * 100)}%` : '—';
 }
 
 export default function ExecutiveDashboard({ me, initialLeads = [], initialProfiles = [] }: Props) {
@@ -1063,85 +975,16 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
 
       {/* Row 2: Company-wise List + Monthly Area Trend */}
       <section className="exec-g2 even">
-        <div className="exec-card">
-          <div className="exec-hd" style={{ alignItems: 'center' }}>
-            <div>
-              <h2>Company-wise deals</h2>
-              <span className="exec-sub">
-                {companyListData.items.length} of {companyListData.totalCount} companies · click to filter
-              </span>
-            </div>
-            <input
-              type="search"
-              className="exec-search"
-              style={{ minHeight: 32, width: 175, fontSize: 12.5, padding: '0 10px' }}
-              placeholder="Search company…"
-              value={companySearch}
-              onChange={e => setCompanySearch(e.target.value)}
-            />
-          </div>
-          <div className="exec-scroll" style={{ maxHeight: 305, overflowY: 'auto' }}>
-            <table className="exec-table">
-              <thead>
-                <tr>
-                  <th style={{ width: 30 }}>#</th>
-                  <th>Company</th>
-                  <th style={{ minWidth: 110 }}>Deals</th>
-                  <th className="r">Connected</th>
-                  <th className="r">MQL</th>
-                  <th className="r">Won</th>
-                </tr>
-              </thead>
-              <tbody>
-                {companyListData.items.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="exec-sub">
-                      {loading ? 'Loading companies…' : 'No company deals match this filter.'}
-                    </td>
-                  </tr>
-                ) : (
-                  companyListData.items.map((d, idx) => {
-                    const isSelected = companyFilter === d.company;
-                    const pct = Math.round((d.value / companyListData.maxVal) * 100);
-                    return (
-                      <tr
-                        key={d.company}
-                        style={{
-                          cursor: 'pointer',
-                          background: isSelected ? '#FFF7ED' : undefined
-                        }}
-                        onClick={() => toggleFilter('company', d.company)}
-                        title={`Click to filter by ${d.company}`}
-                      >
-                        <td className="num exec-sub">{idx + 1}</td>
-                        <td>
-                          <strong style={{ color: isSelected ? '#C2410C' : undefined }}>
-                            {d.company}
-                          </strong>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span className="num" style={{ fontWeight: 700, minWidth: 26 }}>
-                              {d.value}
-                            </span>
-                            <div className="exec-bar" style={{ flex: 1, marginTop: 0, height: 5 }}>
-                              <i style={{ width: `${pct}%`, background: '#FF6B00' }} />
-                            </div>
-                          </div>
-                        </td>
-                        <td className="r num">{d.connected}</td>
-                        <td className="r num">{d.mql}</td>
-                        <td className="r num" style={{ color: d.won > 0 ? '#059669' : undefined, fontWeight: d.won > 0 ? 700 : undefined }}>
-                          {d.won}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <CompanyDealsCard
+          items={companyListData.items}
+          totalCount={companyListData.totalCount}
+          maxVal={companyListData.maxVal}
+          loading={loading}
+          companySearch={companySearch}
+          onSearchChange={setCompanySearch}
+          companyFilter={companyFilter}
+          onToggleCompany={company => toggleFilter('company', company)}
+        />
 
         {/* Monthly Trend */}
         <div className="exec-card">
@@ -1489,211 +1332,31 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
           </div>
         </div>
 
-        {/* Follow-ups Table */}
-        <div className="exec-card">
-          <div className="exec-hd">
-            <h2>Follow-ups</h2>
-            <span className="exec-sub">
-              {kpiStats.overdue.length} overdue · {followupSummary.dueNext7} due in 7 days
-            </span>
-          </div>
-          <div className="exec-scroll">
-            <table className="exec-table">
-              <thead>
-                <tr>
-                  <th>Due</th>
-                  <th>Company</th>
-                  <th>Member</th>
-                  <th>Stage</th>
-                </tr>
-              </thead>
-              <tbody>
-                {followupSummary.dueList.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="exec-sub">No follow-ups due in this view.</td>
-                  </tr>
-                ) : (
-                  followupSummary.dueList.map(d => {
-                    const diffDays = d.next ? Math.round((todayDate.getTime() - d.next.getTime()) / DAY_MS) : 0;
-                    const late = Boolean(d.overdue && d.next && d.next <= todayDate);
-                    return (
-                      <tr key={d.id}>
-                        <td className={`num ${late ? 'exec-late' : ''}`}>
-                          {late
-                            ? (diffDays > 0 ? `${diffDays}d late` : 'Due today')
-                            : d.nextYmd
-                            ? fmtDate(d.nextYmd)
-                            : 'Overdue'}
-                        </td>
-                        <td><strong>{d.company}</strong></td>
-                        <td>{d.member}</td>
-                        <td>
-                          <span
-                            className="exec-pill"
-                            style={{
-                              background: `${STAGE_HEX[d.stage] || '#64748B'}1F`,
-                              color: STAGE_HEX[d.stage] || '#334155'
-                            }}
-                          >
-                            {d.stage}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <FollowUpsCard
+          overdueCount={kpiStats.overdue.length}
+          dueNext7={followupSummary.dueNext7}
+          dueList={followupSummary.dueList}
+          todayDate={todayDate}
+        />
       </section>
 
-      {/* Monthly MQL Target Tracker */}
-      <section className="exec-card" style={{ marginBottom: 14 }}>
-        <div className="exec-hd">
-          <div>
-            <h2>Monthly MQL Target Track</h2>
-            <span className="exec-sub">
-              Progress based on Qualified (MQL) vs monthly target ({monthlyTarget} MQL/month) · click any month to filter
-            </span>
-          </div>
-          {monthFilter && (
-            <button type="button" className="btn" style={{ minHeight: 34, padding: '0 12px', fontSize: 12 }} onClick={() => setMonthFilter('')}>
-              Show Period View
-            </button>
-          )}
-        </div>
-        <div className="exec-scroll">
-          <table className="exec-table">
-            <thead>
-              <tr>
-                <th>Month</th>
-                <th className="r">Total Leads</th>
-                <th className="r">Leads Connected</th>
-                <th className="r">Qualified (MQL)</th>
-                <th className="r">Monthly Target</th>
-                <th style={{ minWidth: 160 }}>MQL Progress</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {monthlyTrackRows.map(m => {
-                const isSelected = monthFilter === m.monthKey || (!monthFilter && period === 'month' && m.isCurrent);
-                const barWidth = Math.min(100, m.pct);
-                return (
-                  <tr
-                    key={m.monthKey}
-                    style={{ cursor: 'pointer', background: isSelected ? '#FFF7ED' : undefined }}
-                    onClick={() => setMonthFilter(prev => (prev === m.monthKey ? '' : m.monthKey))}
-                  >
-                    <td>
-                      <strong>{m.label}</strong>
-                      {m.isCurrent && (
-                        <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, background: '#EFF6FF', color: '#1D4ED8', padding: '1px 7px', borderRadius: 999 }}>
-                          Current
-                        </span>
-                      )}
-                    </td>
-                    <td className="r num">{m.total}</td>
-                    <td className="r num">{m.engaged}</td>
-                    <td className="r num"><strong>{m.mql}</strong></td>
-                    <td className="r num">{m.target}</td>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <div className="exec-bar" style={{ flex: 1, marginTop: 0 }}>
-                          <i style={{ width: `${barWidth}%`, background: m.done ? '#10B981' : '#FF6B00' }} />
-                        </div>
-                        <span className="num" style={{ fontSize: 12, fontWeight: 700, minWidth: 36, textAlign: 'right' }}>
-                          {m.pct}%
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      {m.done ? (
-                        <span className="exec-pill won">Done ✓</span>
-                      ) : (
-                        <span className="exec-pill">
-                          {Math.max(0, m.target - m.mql)} MQL left
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <MonthlyMqlTrackCard
+        monthlyTarget={monthlyTarget}
+        monthFilter={monthFilter}
+        period={period}
+        rows={monthlyTrackRows}
+        onClearMonthFilter={() => setMonthFilter('')}
+        onToggleMonth={monthKey => setMonthFilter(prev => (prev === monthKey ? '' : monthKey))}
+      />
 
-      {/* Deals Read-Only Table */}
-      <section className="exec-card" style={{ marginBottom: 32 }}>
-        <div className="exec-hd">
-          <div>
-            <h2>Deals (Read-Only)</h2>
-            <span className="exec-sub">
-              {sortedDeals.length > 50
-                ? `Showing 50 of ${sortedDeals.length} deals — narrow with filters or search`
-                : `${sortedDeals.length} deals`}
-            </span>
-          </div>
-          <input
-            className="exec-search"
-            type="search"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search name, company, designation, member…"
-          />
-        </div>
-        <div className="exec-scroll">
-          <table className="exec-table">
-            <thead>
-              <tr>
-                {([
-                  ['name', 'Name'],
-                  ['company', 'Company'],
-                  ['designation', 'Designation'],
-                  ['member', 'Member'],
-                  ['stage', 'Stage'],
-                  ['status', 'Status']
-                ] as [SortKey, string][]).map(([k, label]) => (
-                  <th
-                    key={k}
-                    className="sortable"
-                    onClick={() => handleSort(k)}
-                  >
-                    {label}
-                    {sortKey === k ? (sortDir > 0 ? ' ↑' : ' ↓') : ''}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sortedDeals.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="exec-sub">No matching deals found.</td>
-                </tr>
-              ) : (
-                sortedDeals.slice(0, 50).map(d => (
-                  <tr key={d.id}>
-                    <td><strong>{d.name}</strong></td>
-                    <td><strong>{d.company}</strong></td>
-                    <td>{d.designation}</td>
-                    <td>{d.member}</td>
-                    <td>
-                      <span
-                        className={`exec-pill ${WON_STAGES.has(d.stage) ? 'won' : d.stage === 'Closed Lost' ? 'lost' : ''}`}
-                      >
-                        {d.stage}
-                      </span>
-                    </td>
-                    <td>{d.status}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <DealsReadOnlyCard
+        deals={sortedDeals}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        sortKey={sortKey}
+        sortDir={sortDir}
+        onSort={handleSort}
+      />
 
       {/* Hover Tooltip */}
       {tip.visible && (

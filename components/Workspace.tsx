@@ -2,12 +2,13 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { BRANDS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
-import { downloadLeadsCsv, displayCompany, fmtDate, formatMemberName, getNextDueFollowupDate, initials, isAttendedLead, isPendingFollowup, isOverdue, normalizeStageValue, normalizeStatusValue, stageColor, today } from '@/lib/format';
+import { downloadLeadsCsv, displayCompany, fmtDate, formatMemberName, initials, isAttendedLead, isPendingFollowup, isOverdue, normalizeStageValue, normalizeStatusValue, today } from '@/lib/format';
 import { isValidContactNo } from '@/lib/metaHelper';
 import type { Lead, Profile } from '@/lib/types';
 import LeadEditor from './LeadEditor';
 import ImportModal from './ImportModal';
 import { useToast } from './Toast';
+import { FollowUp, StagePill, StatusPill, statusClass } from './workspace/LeadCells';
 
 interface Props {
   leads: Lead[];
@@ -21,28 +22,6 @@ interface Props {
   initialOwner?: string;
   initialAttendedOnly?: boolean;
   initialStatus?: string;
-}
-
-function StagePill({ stage }: { stage: string }) {
-  const norm = normalizeStageValue(stage);
-  return <span className="pill"><span className="dot" style={{ background: stageColor(norm) }} />{norm}</span>;
-}
-function statusClass(st: string): string {
-  const norm = normalizeStatusValue(st);
-  if (norm === 'New') return 'st-New';
-  if (norm === 'Attempted to Contact') return 'st-Attempted';
-  if (norm === 'Contacted') return 'st-Contacted';
-  if (norm === 'Demo Scheduled') return 'st-Demo';
-  if (norm === 'Prospect (Meeting/Demo done)') return 'st-Prospect';
-  if (norm === 'Junk Lead') return 'st-Junk';
-  if (norm === 'Postponed') return 'st-Postponed';
-  if (norm === 'Nurture') return 'st-Nurture';
-  if (norm === 'Opportunity') return 'st-Opportunity';
-  return 'st-New';
-}
-function StatusPill({ status }: { status: string }) {
-  const norm = normalizeStatusValue(status);
-  return <span className={`status ${statusClass(norm)}`}>{norm}</span>;
 }
 
 export default function Workspace({ leads, loading, error, reload, me, people, isAdmin, isManager = false, initialOwner, initialAttendedOnly, initialStatus }: Props) {
@@ -1336,12 +1315,4 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
       {toast.node}
     </>
   );
-}
-
-function FollowUp({ l }: { l: Lead }) {
-  const nextDue = getNextDueFollowupDate(l);
-  const displayDate = nextDue || l.followup2_date || null;
-  const isPending = isPendingFollowup(l);
-  if (!displayDate) return <>—</>;
-  return <span className={isPending ? 'overdue' : ''}>{fmtDate(displayDate)}{isPending ? ' (pending)' : ''}</span>;
 }
