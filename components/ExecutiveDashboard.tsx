@@ -1663,13 +1663,11 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                   ['designation', 'Designation'],
                   ['member', 'Member'],
                   ['stage', 'Stage'],
-                  ['status', 'Status'],
-                  ['created', 'Created'],
-                  ['next', 'Next follow-up']
+                  ['status', 'Status']
                 ] as [SortKey, string][]).map(([k, label]) => (
                   <th
                     key={k}
-                    className={k === 'created' || k === 'next' ? 'r sortable' : 'sortable'}
+                    className="sortable"
                     onClick={() => handleSort(k)}
                   >
                     {label}
@@ -1681,7 +1679,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
             <tbody>
               {sortedDeals.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="exec-sub">No matching deals found.</td>
+                  <td colSpan={6} className="exec-sub">No matching deals found.</td>
                 </tr>
               ) : (
                 sortedDeals.slice(0, 50).map(d => (
@@ -1698,10 +1696,6 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                       </span>
                     </td>
                     <td>{d.status}</td>
-                    <td className="r num">{d.createdYmd ? fmtDate(d.createdYmd) : '—'}</td>
-                    <td className={`r num ${d.overdue ? 'exec-late' : ''}`}>
-                      {d.nextYmd ? fmtDate(d.nextYmd) : '—'}
-                    </td>
                   </tr>
                 ))
               )}
