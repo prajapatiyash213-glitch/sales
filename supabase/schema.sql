@@ -84,12 +84,19 @@ create table if not exists public.leads (
   constraint brand_not_blank check (length(trim(brand)) > 0)
 );
 
--- Ensure company column exists on existing installations
+-- Ensure company and native contact/follow-up columns exist on existing installations
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check check (role in ('admin','manager','member','super_admin'));
 alter table public.leads add column if not exists company text default '';
 alter table public.leads add column if not exists first_name text default '';
 alter table public.leads add column if not exists last_name text default '';
 alter table public.leads add column if not exists designation text default '';
+alter table public.leads add column if not exists mobile_phone text default '';
+alter table public.leads add column if not exists corporate_phone text default '';
 alter table public.leads add column if not exists contact_no text default '';
+alter table public.leads add column if not exists connect_medium text default '';
+alter table public.leads add column if not exists followup2_medium text default '';
+alter table public.leads add column if not exists extra_followups jsonb not null default '[]'::jsonb;
 
 -- Remove restrictive check constraints so custom stages and statuses never fail
 alter table public.leads drop constraint if exists leads_lead_stage_check;

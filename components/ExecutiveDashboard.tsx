@@ -7,6 +7,7 @@ import {
   displayCompany,
   fmtDate,
   formatMemberName,
+  getNextDueFollowupDate,
   isAttendedLead,
   isPendingFollowup,
   normalizeStageValue,
@@ -264,11 +265,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
       const createdYmd = (l.lead_date || l.created_at || '').slice(0, 10);
       const created = parseYmd(l.lead_date) || parseYmd(l.created_at) || todayDate;
 
-      const hasFollowup2Taken = Boolean(l.followup2_comments && l.followup2_comments.trim());
-      let nextYmd = '';
-      if (!hasFollowup2Taken && OPEN_STAGES.has(stage) && !['Opportunity', 'Postponed', 'Junk Lead'].includes(status) && l.followup2_date) {
-        nextYmd = l.followup2_date.slice(0, 10);
-      }
+      const nextYmd = OPEN_STAGES.has(stage) ? (getNextDueFollowupDate(l) || '') : '';
       const next = nextYmd ? parseYmd(nextYmd) : null;
       const overdue = OPEN_STAGES.has(stage) && isPendingFollowup(l);
 

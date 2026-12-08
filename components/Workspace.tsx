@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { BRANDS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
-import { downloadLeadsCsv, displayCompany, fmtDate, formatMemberName, initials, isAttendedLead, isPendingFollowup, isOverdue, normalizeStageValue, normalizeStatusValue, stageColor, today } from '@/lib/format';
+import { downloadLeadsCsv, displayCompany, fmtDate, formatMemberName, getNextDueFollowupDate, initials, isAttendedLead, isPendingFollowup, isOverdue, normalizeStageValue, normalizeStatusValue, stageColor, today } from '@/lib/format';
 import { isValidContactNo } from '@/lib/metaHelper';
 import type { Lead, Profile } from '@/lib/types';
 import LeadEditor from './LeadEditor';
@@ -735,7 +735,12 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                             </span>
                           )}
                           {l.extra_followups && l.extra_followups.length > 0 && (
-                            <span style={{ fontSize: 10, fontWeight: 700, background: '#EFF6FF', color: '#1D4ED8', padding: '1px 6px', borderRadius: 999 }}>
+                            <span
+                              title={l.extra_followups
+                                .map((ef, idx) => `Follow-up ${idx + 3}: ${ef.date ? fmtDate(ef.date) : 'No date'}${ef.medium ? ` (${ef.medium})` : ''}${ef.comments?.trim() ? ` — ${ef.comments.trim()}` : ' — Pending notes'}`)
+                                .join('\n')}
+                              style={{ fontSize: 10, fontWeight: 700, background: '#EFF6FF', color: '#1D4ED8', padding: '1px 6px', borderRadius: 999, cursor: 'help' }}
+                            >
                               +{l.extra_followups.length} more
                             </span>
                           )}
@@ -1034,6 +1039,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
         people={people.length ? people : [me]}
         isAdmin={isAdmin}
         isManager={Boolean(isManager) || me.role === 'manager'}
+        companies={companies}
         onClose={() => setEditor(e => ({ ...e, open: false }))}
         onSaved={msg => { toast.show(msg); reload(); }}
       />
@@ -1333,12 +1339,9 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
 }
 
 function FollowUp({ l }: { l: Lead }) {
+  const nextDue = getNextDueFollowupDate(l);
+  const displayDate = nextDue || l.followup2_date || null;
   const isPending = isPendingFollowup(l);
-  if (!l.followup2_date) {
-    if (isPending) {
-      return <span className="overdue" style={{ color: '#EA580C', fontWeight: 700 }}>Pending</span>;
-    }
-    return <>—</>;
-  }
-  return <span className={isPending ? 'overdue' : ''}>{fmtDate(l.followup2_date)}{isPending ? ' (pending)' : ''}</span>;
+  if (!displayDate) return <>—</>;
+  return <span className={isPending ? 'overdue' : ''}>{fmtDate(displayDate)}{isPending ? ' (pending)' : ''}</span>;
 }

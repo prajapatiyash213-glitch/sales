@@ -22,6 +22,7 @@ interface Props {
   people: Profile[];
   isAdmin: boolean;
   isManager?: boolean;
+  companies?: string[];
   onClose: () => void;
   onSaved: (message: string) => void;
 }
@@ -36,7 +37,7 @@ function blank(me: Profile, people: Profile[], canManage: boolean): Form {
     email: '', company: '', brand: BRANDS[0], owner_id: canManage ? (firstMember?.id ?? me.id) : me.id,
     lead_date: currentDate, lead_source: SOURCES[0], lead_stage: 'Discovery',
     connect_date: currentDate, connect_medium: '', comments: '',
-    followup2_date: currentDate, followup2_medium: '', followup2_comments: '',
+    followup2_date: '', followup2_medium: '', followup2_comments: '',
     extra_followups: [],
     lead_status: 'New'
   };
@@ -98,7 +99,7 @@ function fromLead(l: Lead): Form {
     connect_date: parseFlexibleDate(l.connect_date || (l as any).date_of_connect) || currentDate,
     connect_medium: l.connect_medium || meta.connect_medium || cached.connectMedium || '',
     comments: cleanComments || '',
-    followup2_date: parseFlexibleDate(l.followup2_date) || currentDate,
+    followup2_date: parseFlexibleDate(l.followup2_date) || '',
     followup2_medium: l.followup2_medium || meta.followup2_medium || cached.followup2Medium || '',
     followup2_comments: l.followup2_comments ?? '',
     extra_followups: extraFollowups,
@@ -106,7 +107,7 @@ function fromLead(l: Lead): Form {
   };
 }
 
-export default function LeadEditor({ open, lead, me, people, isAdmin, isManager = false, onClose, onSaved }: Props) {
+export default function LeadEditor({ open, lead, me, people, isAdmin, isManager = false, companies = [], onClose, onSaved }: Props) {
   const canManage = isAdmin || isManager || me.role === 'manager';
   const supabase = useMemo(() => createClient(), []);
   const [f, setF] = useState<Form>(() => blank(me, people, canManage));
@@ -238,7 +239,7 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
       ? (f.corporate_phone.trim() || targetLead?.corporate_phone || targetMeta.corporate_phone || '')
       : f.corporate_phone.trim();
     const effectiveContactNo = effectiveMobilePhone || effectiveCorporatePhone || '';
-    const effectiveCompany = f.company.trim() || targetLead?.company || '';
+    const effectiveCompany = (f.company.trim() || targetLead?.company || '').replace(/\s+/g, ' ').trim();
     const effectiveBrand = f.brand.trim() || targetLead?.brand || BRANDS[0];
     const effectiveLeadDate = f.lead_date || targetLead?.lead_date || today();
     const effectiveLeadSource = f.lead_source || targetLead?.lead_source || SOURCES[0];
@@ -451,7 +452,18 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
             </label>
             <div className="grid2">
               <label className="f">Company Name
-                <input type="text" value={f.company} onChange={e => set('company', e.target.value)} placeholder="e.g. Acme Corp" />
+                <input
+                  type="text"
+                  list="lead-company-suggestions"
+                  value={f.company}
+                  onChange={e => set('company', e.target.value)}
+                  placeholder="e.g. Acme Corp"
+                />
+                {companies.length > 0 && (
+                  <datalist id="lead-company-suggestions">
+                    {companies.map(c => <option key={c} value={c} />)}
+                  </datalist>
+                )}
               </label>
               <label className="f">Brand
                 <select value={f.brand} onChange={e => set('brand', e.target.value)}>

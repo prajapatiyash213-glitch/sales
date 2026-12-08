@@ -81,17 +81,43 @@ export function addDays(dateStr: string, days: number): string {
   return `${ry}-${rm}-${rd}`;
 }
 
-export function isPendingFollowup(l: Lead): boolean {
+/**
+ * Returns the earliest explicit, uncompleted follow-up date (YYYY-MM-DD)
+ * across Follow-up 2 and Follow-up 3+ (extra_followups), or null if none.
+ * Leads in closed/terminal statuses ('Opportunity', 'Postponed', 'Junk Lead') return null.
+ */
+export function getNextDueFollowupDate(l: Lead): string | null {
   const normStatus = normalizeStatusValue(l.lead_status);
-  if (['Opportunity', 'Postponed', 'Junk Lead'].includes(normStatus)) return false;
+  if (['Opportunity', 'Postponed', 'Junk Lead'].includes(normStatus)) return null;
 
-  // Agar follow-up le liya gaya hai (notes/comments likh diye hain), toh pending se nikal jayega
+  const candidates: string[] = [];
+
+  // Follow-up 2: only pending if followup2_date is set AND followup2_comments is blank
   const hasFollowup2Taken = !!(l.followup2_comments && l.followup2_comments.trim());
-  if (hasFollowup2Taken) return false;
+  if (!hasFollowup2Taken && l.followup2_date) {
+    const ymd = l.followup2_date.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) candidates.push(ymd);
+  }
 
-  // Follow-up due sirf tabhi hoga jab Follow-up Date explicitly set ho aur wo aaj ya usse pehle ki ho
-  if (!l.followup2_date) return false;
-  return l.followup2_date.slice(0, 10) <= today();
+  // Follow-up 3+ (extra_followups): check any entry with explicit date and blank comments
+  if (Array.isArray(l.extra_followups)) {
+    for (const ef of l.extra_followups) {
+      if (!ef || !ef.date) continue;
+      if (ef.comments && ef.comments.trim()) continue;
+      const ymd = String(ef.date).slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) candidates.push(ymd);
+    }
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort();
+  return candidates[0];
+}
+
+export function isPendingFollowup(l: Lead): boolean {
+  const nextDue = getNextDueFollowupDate(l);
+  if (!nextDue) return false;
+  return nextDue <= today();
 }
 
 export const isOverdue = isPendingFollowup;
