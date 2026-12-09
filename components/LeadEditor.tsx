@@ -36,7 +36,7 @@ function blank(me: Profile, people: Profile[], canManage: boolean): Form {
     first_name: '', last_name: '', designation: '', mobile_phone: '', corporate_phone: '',
     email: '', company: '', brand: BRANDS[0], owner_id: canManage ? (firstMember?.id ?? me.id) : me.id,
     lead_date: currentDate, lead_source: SOURCES[0], lead_stage: 'Discovery',
-    connect_date: currentDate, connect_medium: '', comments: '',
+    connect_date: '', connect_medium: '', comments: '',
     followup2_date: '', followup2_medium: '', followup2_comments: '',
     extra_followups: [],
     lead_status: 'New'
@@ -71,13 +71,12 @@ function fromLead(l: Lead): Form {
     mob = rawLegacy;
   }
 
-  const currentDate = today();
   const rawExtras = l.extra_followups ?? meta.extra_followups ?? cached.extraFollowups ?? [];
   const extraFollowups: ExtraFollowup[] = Array.isArray(rawExtras)
     ? rawExtras
         .filter((item: any) => item && typeof item === 'object')
         .map((item: any) => ({
-          date: parseFlexibleDate(item.date) || item.date || currentDate,
+          date: parseFlexibleDate(item.date) || item.date || '',
           medium: typeof item.medium === 'string' ? item.medium : '',
           comments: typeof item.comments === 'string' ? item.comments : ''
         }))
@@ -96,7 +95,7 @@ function fromLead(l: Lead): Form {
     lead_date: l.lead_date,
     lead_source: l.lead_source,
     lead_stage: normalizeStageValue(l.lead_stage),
-    connect_date: parseFlexibleDate(l.connect_date || (l as any).date_of_connect) || currentDate,
+    connect_date: parseFlexibleDate(l.connect_date || (l as any).date_of_connect) || '',
     connect_medium: l.connect_medium || meta.connect_medium || cached.connectMedium || '',
     comments: cleanComments || '',
     followup2_date: parseFlexibleDate(l.followup2_date) || '',
@@ -715,7 +714,7 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
               onClick={() =>
                 setF(prev => ({
                   ...prev,
-                  extra_followups: [...prev.extra_followups, { date: today(), medium: '', comments: '' }]
+                  extra_followups: [...prev.extra_followups, { date: '', medium: '', comments: '' }]
                 }))
               }
             >
