@@ -16,6 +16,7 @@ const COLUMNS: [SortKey, string][] = [
   ['company', 'Company'],
   ['designation', 'Designation'],
   ['member', 'Member'],
+  ['medium', 'Medium'],
   ['stage', 'Stage'],
   ['status', 'Status']
 ];
@@ -44,7 +45,7 @@ export default function DealsReadOnlyCard({
           type="search"
           value={searchQuery}
           onChange={e => onSearchChange(e.target.value)}
-          placeholder="Search name, company, designation, member…"
+          placeholder="Search name, company, designation, member, medium…"
         />
       </div>
       <div className="exec-scroll">
@@ -62,7 +63,7 @@ export default function DealsReadOnlyCard({
           <tbody>
             {deals.length === 0 ? (
               <tr>
-                <td colSpan={6} className="exec-sub">No matching leads found.</td>
+                <td colSpan={7} className="exec-sub">No matching leads found.</td>
               </tr>
             ) : (
               deals.slice(0, 50).map(d => (
@@ -71,6 +72,7 @@ export default function DealsReadOnlyCard({
                   <td><strong>{d.company}</strong></td>
                   <td>{d.designation}</td>
                   <td>{d.member}</td>
+                  <td>{d.medium}</td>
                   <td>
                     <span className={`exec-pill ${WON_STAGES.has(d.stage) ? 'won' : d.stage === 'Closed Lost' ? 'lost' : ''}`}>
                       {d.stage}

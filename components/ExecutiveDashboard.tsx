@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
+import { FOLLOWUP_MEDIUMS } from '@/lib/constants';
 import {
   buildDealRows,
   buildMonthlyTrackRows,
@@ -27,6 +28,7 @@ import {
 } from './executive/executiveTypes';
 import CompanyDealsCard from './executive/CompanyDealsCard';
 import FollowUpsCard from './executive/FollowUpsCard';
+import MediumBreakdownCard from './executive/MediumBreakdownCard';
 import MonthlyMqlTrackCard from './executive/MonthlyMqlTrackCard';
 import DealsReadOnlyCard from './executive/DealsReadOnlyCard';
 
@@ -75,6 +77,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
   const [stageFilter, setStageFilter] = useState('');
   const [solutionFilter, setSolutionFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
+  const [mediumFilter, setMediumFilter] = useState('');
   const [monthlyTarget, setMonthlyTarget] = useState<number>(20);
 
   // Deals & Company search & sort
@@ -130,12 +133,13 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     setTip(prev => (prev.visible ? { ...prev, visible: false } : prev));
   }, []);
 
-  const toggleFilter = useCallback((key: 'company' | 'member' | 'stage' | 'solution' | 'source', val: string) => {
+  const toggleFilter = useCallback((key: 'company' | 'member' | 'stage' | 'solution' | 'source' | 'medium', val: string) => {
     if (key === 'company') setCompanyFilter(prev => (prev === val ? '' : val));
     if (key === 'member') setMemberFilter(prev => (prev === val ? '' : val));
     if (key === 'stage') setStageFilter(prev => (prev === val ? '' : val));
     if (key === 'solution') setSolutionFilter(prev => (prev === val ? '' : val));
     if (key === 'source') setSourceFilter(prev => (prev === val ? '' : val));
+    if (key === 'medium') setMediumFilter(prev => (prev === val ? '' : val));
   }, []);
 
   const resetFilters = () => {
@@ -146,6 +150,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     setStageFilter('');
     setSolutionFilter('');
     setSourceFilter('');
+    setMediumFilter('');
     setSearchQuery('');
     setCompanySearch('');
   };
@@ -170,14 +175,19 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     const members = Array.from(new Set(allDeals.map(d => d.member))).sort((a, b) => a.localeCompare(b));
     const stages = STAGE_ORDER.filter(st => allDeals.some(d => d.stage === st));
     const solutions = Array.from(new Set(allDeals.map(d => d.solution))).sort((a, b) => a.localeCompare(b));
+    const mediumSet = new Set<string>(FOLLOWUP_MEDIUMS);
+    for (const d of allDeals) {
+      for (const m of d.mediums) mediumSet.add(m);
+    }
+    const mediums = Array.from(mediumSet);
     const monthSet = new Set(allDeals.map(d => d.createdYmd.slice(0, 7)).filter(m => /^\d{4}-\d{2}$/.test(m)));
     monthSet.add(currentMonthKey);
     const months = Array.from(monthSet).sort().reverse();
-    return { companies, members, stages, solutions, months };
+    return { companies, members, stages, solutions, mediums, months };
   }, [allDeals, currentMonthKey]);
 
   const getFilteredRows = useCallback(
-    (skip?: 'period' | 'company' | 'member' | 'stage' | 'solution' | 'source') => {
+    (skip?: 'period' | 'company' | 'member' | 'stage' | 'solution' | 'source' | 'medium') => {
       const cutoff = skip === 'period' ? null : startOfPeriod(period, todayDate);
       return allDeals.filter(d => {
         if (skip !== 'period') {
@@ -192,10 +202,17 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         if (skip !== 'stage' && stageFilter && d.stage !== stageFilter) return false;
         if (skip !== 'solution' && solutionFilter && d.solution !== solutionFilter) return false;
         if (skip !== 'source' && sourceFilter && d.source !== sourceFilter) return false;
+        if (skip !== 'medium' && mediumFilter) {
+          if (mediumFilter === 'Not set') {
+            if (d.mediums.length > 0) return false;
+          } else if (!d.mediums.includes(mediumFilter)) {
+            return false;
+          }
+        }
         return true;
       });
     },
-    [allDeals, period, monthFilter, todayDate, companyFilter, memberFilter, stageFilter, solutionFilter, sourceFilter]
+    [allDeals, period, monthFilter, todayDate, companyFilter, memberFilter, stageFilter, solutionFilter, sourceFilter, mediumFilter]
   );
 
   const rows = useMemo(() => getFilteredRows(), [getFilteredRows]);
@@ -203,6 +220,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
   const rowsForMembers = useMemo(() => getFilteredRows('member'), [getFilteredRows]);
   const rowsForCompanies = useMemo(() => getFilteredRows('company'), [getFilteredRows]);
   const rowsForMatrix = useMemo(() => getFilteredRows('stage'), [getFilteredRows]);
+  const rowsForMediums = useMemo(() => getFilteredRows('medium'), [getFilteredRows]);
 
   // Core KPIs
   const kpiStats = useMemo(
@@ -210,7 +228,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     [rows, monthlyTarget, period, monthFilter, todayDate, currentMonthKey]
   );
 
-  const activeScopeLabel = [companyFilter, memberFilter, stageFilter, solutionFilter, sourceFilter]
+  const activeScopeLabel = [companyFilter, memberFilter, stageFilter, solutionFilter, sourceFilter, mediumFilter]
     .filter(Boolean)
     .join(' · ');
 
@@ -326,6 +344,39 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     return { items: visible, totalCount: items.length, maxVal };
   }, [rowsForCompanies, companySearch]);
 
+  // 6b. Outreach Medium breakdown
+  const mediumItems = useMemo(() => {
+    const MEDIUM_COLORS: Record<string, string> = {
+      Phone: '#FF6B00',
+      Email: '#0EA5E9',
+      LinkedIn: '#2563EB',
+      WhatsApp: '#10B981',
+      'Not set': '#94A3B8'
+    };
+    const bucket = new Map<string, { value: number; connected: number; mql: number; won: number }>();
+    for (const m of FOLLOWUP_MEDIUMS) {
+      bucket.set(m, { value: 0, connected: 0, mql: 0, won: 0 });
+    }
+    for (const d of rowsForMediums) {
+      const keys = d.mediums.length > 0 ? d.mediums : ['Not set'];
+      for (const k of keys) {
+        const cur = bucket.get(k) || { value: 0, connected: 0, mql: 0, won: 0 };
+        cur.value += 1;
+        if (d.engaged) cur.connected += 1;
+        if (d.mql) cur.mql += 1;
+        if (WON_STAGES.has(d.stage)) cur.won += 1;
+        bucket.set(k, cur);
+      }
+    }
+    return Array.from(bucket.entries())
+      .filter(([medium, stats]) => medium !== 'Not set' || stats.value > 0)
+      .map(([medium, stats], idx) => ({
+        medium,
+        ...stats,
+        color: MEDIUM_COLORS[medium] || CATEGORICAL_PALETTE[idx % CATEGORICAL_PALETTE.length]
+      }));
+  }, [rowsForMediums]);
+
   // 7. Monthly trend (12 months) & Monthly MQL target tracker (across all months)
   const monthlyTrend = useMemo(() => {
     const months = d3.range(12).map(i => new Date(todayDate.getFullYear(), todayDate.getMonth() - 11 + i, 1));
@@ -378,7 +429,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     const list = rows.filter(
       d =>
         !needle ||
-        `${d.name} ${d.company} ${d.designation} ${d.member} ${d.solution} ${d.source} ${d.stage} ${d.status}`
+        `${d.name} ${d.company} ${d.designation} ${d.member} ${d.medium} ${d.mediums.join(' ')} ${d.solution} ${d.source} ${d.stage} ${d.status}`
           .toLowerCase()
           .includes(needle)
     );
@@ -519,6 +570,16 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
               {filterOptions.solutions.map(s => (
                 <option key={s} value={s}>{s}</option>
               ))}
+            </select>
+          </label>
+          <label className="exec-filter-field">
+            <span>Medium</span>
+            <select value={mediumFilter} onChange={e => setMediumFilter(e.target.value)}>
+              <option value="">All mediums</option>
+              {filterOptions.mediums.map(m => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+              <option value="Not set">Not set</option>
             </select>
           </label>
         </div>
@@ -1209,6 +1270,13 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
           todayDate={todayDate}
         />
       </section>
+
+      <MediumBreakdownCard
+        items={mediumItems}
+        totalLeads={rowsForMediums.length}
+        mediumFilter={mediumFilter}
+        onToggleMedium={medium => toggleFilter('medium', medium)}
+      />
 
       <MonthlyMqlTrackCard
         monthlyTarget={monthlyTarget}

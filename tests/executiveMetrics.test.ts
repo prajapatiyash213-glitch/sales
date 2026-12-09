@@ -90,4 +90,21 @@ describe('executiveMetrics aggregation & MQL rules', () => {
     assert.equal(monthly[0].pct, 100);
     assert.equal(monthly[0].done, true);
   });
+
+  it('collects connect, followup2, and extra followup mediums cleanly', () => {
+    const leads: Lead[] = [
+      makeLead('m1', {
+        connect_medium: 'Phone',
+        followup2_medium: 'Email',
+        extra_followups: [{ date: '2026-12-09', medium: 'WhatsApp', comments: '' }]
+      }),
+      makeLead('m2')
+    ];
+
+    const dealRows = buildDealRows(leads, profiles, todayDt);
+    assert.equal(dealRows[0].medium, 'WhatsApp');
+    assert.deepEqual(dealRows[0].mediums, ['Phone', 'Email', 'WhatsApp']);
+    assert.equal(dealRows[1].medium, '—');
+    assert.deepEqual(dealRows[1].mediums, []);
+  });
 });

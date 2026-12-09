@@ -14,7 +14,16 @@ export {
   type PeriodKey
 } from '@/lib/executiveMetrics';
 
-export type SortKey = 'name' | 'company' | 'designation' | 'member' | 'solution' | 'stage' | 'status' | 'created' | 'next';
+export type SortKey = 'name' | 'company' | 'designation' | 'member' | 'medium' | 'solution' | 'stage' | 'status' | 'created' | 'next';
+
+export interface MediumBreakdownItem {
+  medium: string;
+  value: number;
+  connected: number;
+  mql: number;
+  won: number;
+  color: string;
+}
 
 export interface CompanyDealItem {
   company: string;

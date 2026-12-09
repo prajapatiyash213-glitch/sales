@@ -17,6 +17,8 @@ export interface DealRow {
   designation: string;
   member: string;
   ownerId: string;
+  medium: string;
+  mediums: string[];
   stage: string;
   status: string;
   solution: string;
@@ -119,6 +121,17 @@ export function buildDealRows(
     const name = [l.first_name, l.last_name].filter(Boolean).join(' ').trim() || l.email || '—';
     const designation = (l.designation || '').trim() || '—';
 
+    const rawMediums: string[] = [];
+    if (l.connect_medium && l.connect_medium.trim()) rawMediums.push(l.connect_medium.trim());
+    if (l.followup2_medium && l.followup2_medium.trim()) rawMediums.push(l.followup2_medium.trim());
+    if (Array.isArray(l.extra_followups)) {
+      for (const ef of l.extra_followups) {
+        if (ef?.medium && ef.medium.trim()) rawMediums.push(ef.medium.trim());
+      }
+    }
+    const mediums = Array.from(new Set(rawMediums));
+    const medium = rawMediums.length > 0 ? rawMediums[rawMediums.length - 1] : '—';
+
     return {
       id: l.id,
       name,
@@ -126,6 +139,8 @@ export function buildDealRows(
       designation,
       member,
       ownerId: l.owner_id,
+      medium,
+      mediums,
       stage,
       status,
       solution,
