@@ -508,13 +508,9 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
                     Date of Connect
                     {requiresConnectDate && <span style={{ color: 'var(--danger)', marginLeft: 4 }}>*</span>}
                   </span>
-                  {f.connect_date ? (
+                  {f.connect_date && (
                     <button type="button" className="linkish" style={{ fontSize: 11, color: 'var(--muted)' }} onClick={() => set('connect_date', '')}>
                       Clear
-                    </button>
-                  ) : (
-                    <button type="button" className="linkish" style={{ fontSize: 11, color: 'var(--accent)' }} onClick={() => set('connect_date', today())}>
-                      Today
                     </button>
                   )}
                 </span>
@@ -560,13 +556,9 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
               <label className="f">
                 <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>Follow-up 2 Date</span>
-                  {f.followup2_date ? (
+                  {f.followup2_date && (
                     <button type="button" className="linkish" style={{ fontSize: 11, color: 'var(--muted)' }} onClick={() => set('followup2_date', '')}>
                       Clear
-                    </button>
-                  ) : (
-                    <button type="button" className="linkish" style={{ fontSize: 11, color: 'var(--accent)' }} onClick={() => set('followup2_date', today())}>
-                      Today
                     </button>
                   )}
                 </span>
@@ -621,7 +613,7 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
                 <label className="f">
                   <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span>Follow-up {idx + 3} Date</span>
-                    {fu.date ? (
+                    {fu.date && (
                       <button
                         type="button"
                         className="linkish"
@@ -636,22 +628,6 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
                         }
                       >
                         Clear
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="linkish"
-                        style={{ fontSize: 11, color: 'var(--accent)' }}
-                        onClick={() =>
-                          setF(prev => ({
-                            ...prev,
-                            extra_followups: prev.extra_followups.map((item, i) =>
-                              i === idx ? { ...item, date: today() } : item
-                            )
-                          }))
-                        }
-                      >
-                        Today
                       </button>
                     )}
                   </span>
