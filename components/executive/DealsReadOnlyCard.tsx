@@ -32,11 +32,11 @@ export default function DealsReadOnlyCard({
     <section className="exec-card" style={{ marginBottom: 32 }}>
       <div className="exec-hd">
         <div>
-          <h2>Deals (Read-Only)</h2>
+          <h2>Leads (Read-Only)</h2>
           <span className="exec-sub">
             {deals.length > 50
-              ? `Showing 50 of ${deals.length} deals — narrow with filters or search`
-              : `${deals.length} deals`}
+              ? `Showing 50 of ${deals.length} leads — narrow with filters or search`
+              : `${deals.length} leads`}
           </span>
         </div>
         <input
@@ -62,7 +62,7 @@ export default function DealsReadOnlyCard({
           <tbody>
             {deals.length === 0 ? (
               <tr>
-                <td colSpan={6} className="exec-sub">No matching deals found.</td>
+                <td colSpan={6} className="exec-sub">No matching leads found.</td>
               </tr>
             ) : (
               deals.slice(0, 50).map(d => (

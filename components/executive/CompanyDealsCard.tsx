@@ -27,7 +27,7 @@ export default function CompanyDealsCard({
     <div className="exec-card">
       <div className="exec-hd" style={{ alignItems: 'center' }}>
         <div>
-          <h2>Company-wise deals</h2>
+          <h2>Company-wise leads</h2>
           <span className="exec-sub">
             {items.length} of {totalCount} companies · click to filter
           </span>
@@ -47,7 +47,7 @@ export default function CompanyDealsCard({
             <tr>
               <th style={{ width: 30 }}>#</th>
               <th>Company</th>
-              <th style={{ minWidth: 110 }}>Deals</th>
+              <th style={{ minWidth: 110 }}>Leads</th>
               <th className="r">Connected</th>
               <th className="r">MQL</th>
               <th className="r">Won</th>
@@ -57,7 +57,7 @@ export default function CompanyDealsCard({
             {items.length === 0 ? (
               <tr>
                 <td colSpan={6} className="exec-sub">
-                  {loading ? 'Loading companies…' : 'No company deals match this filter.'}
+                  {loading ? 'Loading companies…' : 'No company leads match this filter.'}
                 </td>
               </tr>
             ) : (

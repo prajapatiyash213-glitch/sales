@@ -246,7 +246,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         return {
           label,
           value: list.length,
-          note: `${list.length} deals`,
+          note: `${list.length} leads`,
           color: CATEGORICAL_PALETTE[idx % CATEGORICAL_PALETTE.length]
         };
       })
@@ -432,8 +432,8 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
               {loading
                 ? 'Loading live sales pipeline…'
                 : rows.length > 0
-                ? `${kpiStats.open.length} open deals — highest concentration at ${kpiStats.topOpenStage.stage} (${kpiStats.topOpenStage.count})`
-                : 'No deals match the selected filters'}
+                ? `${kpiStats.open.length} open leads — highest concentration at ${kpiStats.topOpenStage.stage} (${kpiStats.topOpenStage.count})`
+                : 'No leads match the selected filters'}
             </h1>
             <p className="exec-subline">
               {monthFilter ? formatMonthLabel(monthFilter) : PERIOD_LABELS[period]}
@@ -579,7 +579,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
       <section className="exec-g3">
         <div className="exec-card">
           <div className="exec-hd">
-            <h2>Member-wise deals by stage</h2>
+            <h2>Member-wise leads by stage</h2>
             <span className="exec-sub">Stacked columns · click to filter</span>
           </div>
           <div className="exec-fig" ref={membersRef} style={{ height: 280 }}>
@@ -628,8 +628,8 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                               onClick={() => toggleFilter('member', mName)}
                               onPointerMove={e =>
                                 showTip(e, mName, [
-                                  `${layer.key}: ${count} deals`,
-                                  `Total: ${seg.data.total} deals`
+                                  `${layer.key}: ${count} leads`,
+                                  `Total: ${seg.data.total} leads`
                                 ])
                               }
                               onPointerLeave={hideTip}
@@ -673,7 +673,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
               </svg>
             )}
             {memberChartRows.length === 0 && !loading && (
-              <div className="exec-empty">No member deals in this view.</div>
+              <div className="exec-empty">No member leads in this view.</div>
             )}
           </div>
           <div className="exec-legend">
@@ -689,7 +689,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         {/* Solution / Brand Donut */}
         <div className="exec-card">
           <div className="exec-hd">
-            <h2>Solution-wise deals</h2>
+            <h2>Solution-wise leads</h2>
             <span className="exec-sub">Brand / portfolio share</span>
           </div>
           <div className="exec-fig sm" ref={donutRef}>
@@ -740,7 +740,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                         {rows.length}
                       </text>
                       <text x={0} y={16} textAnchor="middle" fontSize={11} fill="#64748B">
-                        total deals
+                        total leads
                       </text>
                     </g>
                   );
@@ -750,7 +750,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
           </div>
           <div className="exec-lgl">
             {solutionItems.length === 0 ? (
-              <span className="exec-sub">No deals in this view.</span>
+              <span className="exec-sub">No leads in this view.</span>
             ) : (
               solutionItems.map(item => (
                 <div
@@ -825,7 +825,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
           </div>
           <div className="exec-lgl" style={{ maxHeight: 130, overflowY: 'auto' }}>
             {sourceItems.length === 0 ? (
-              <span className="exec-sub">No deals in this view.</span>
+              <span className="exec-sub">No leads in this view.</span>
             ) : (
               sourceItems.map(item => (
                 <div
@@ -860,7 +860,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         <div className="exec-card">
           <div className="exec-hd">
             <h2>Monthly trend</h2>
-            <span className="exec-sub">Last 12 months · deals created vs won</span>
+            <span className="exec-sub">Last 12 months · leads created vs won</span>
           </div>
           <div className="exec-fig" ref={trendRef} style={{ height: 280 }}>
             {trendSize.width > 0 && (
@@ -956,7 +956,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                           showTip(
                             e,
                             pt.month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
-                            [`Deals created: ${pt.created}`, `Of those, won: ${pt.won}`]
+                            [`Leads created: ${pt.created}`, `Of those, won: ${pt.won}`]
                           );
                         }}
                         onPointerLeave={() => {
@@ -971,8 +971,8 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
             )}
           </div>
           <div className="exec-legend">
-            <span><i style={{ background: '#FF6B00' }} />Deals created</span>
-            <span><i style={{ background: '#10B981' }} />Deals won</span>
+            <span><i style={{ background: '#FF6B00' }} />Leads created</span>
+            <span><i style={{ background: '#10B981' }} />Leads won</span>
           </div>
         </div>
       </section>
@@ -983,7 +983,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         <div className="exec-card">
           <div className="exec-hd">
             <h2>Stage funnel</h2>
-            <span className="exec-sub">Deals reaching each stage · click to filter</span>
+            <span className="exec-sub">Leads reaching each stage · click to filter</span>
           </div>
           <div className="exec-fig" ref={funnelRef} style={{ height: 295 }}>
             {funnelSize.width > 0 && (
@@ -1004,7 +1004,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                     const w2 = Math.max(28, (nextReached / mx) * maxW);
                     const y = i * (rh + gap);
                     const prevReached = i > 0 ? Math.max(1, funnelItems[i - 1].reached) : Math.max(1, r.reached);
-                    const convText = i === 0 ? 'all deals' : `${Math.round((r.reached / prevReached) * 100)}% of prev`;
+                    const convText = i === 0 ? 'all leads' : `${Math.round((r.reached / prevReached) * 100)}% of prev`;
                     const dimmed = Boolean(stageFilter && stageFilter !== r.stage);
 
                     return (
@@ -1017,8 +1017,8 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                           onClick={() => toggleFilter('stage', r.stage)}
                           onPointerMove={e =>
                             showTip(e, r.stage, [
-                              `Reached: ${r.reached} deals (${convText})`,
-                              `Currently at stage: ${r.now} deals`
+                              `Reached: ${r.reached} leads (${convText})`,
+                              `Currently at stage: ${r.now} leads`
                             ])
                           }
                           onPointerLeave={hideTip}
@@ -1062,7 +1062,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
             )}
           </div>
           <div className="exec-sub" style={{ marginTop: 8 }}>
-            Closed Lost: {kpiStats.lost.length} deals · Right column = stage-to-stage progression
+            Closed Lost: {kpiStats.lost.length} leads · Right column = stage-to-stage progression
           </div>
         </div>
 
@@ -1094,7 +1094,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                         d={fgPath}
                         fill="#10B981"
                         onPointerMove={e =>
-                          showTip(e, 'Closed Deal Conversion', [
+                          showTip(e, 'Closed Lead Conversion', [
                             `${kpiStats.won.length} won · ${kpiStats.lost.length} lost`
                           ])
                         }
@@ -1117,7 +1117,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
           </div>
           <div className="exec-lgl">
             {memberWinLeaderboard.length === 0 ? (
-              <span className="exec-sub">No closed deals in this view.</span>
+              <span className="exec-sub">No closed leads in this view.</span>
             ) : (
               memberWinLeaderboard.map(d => (
                 <div
@@ -1187,7 +1187,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                                 setStageFilter(s);
                               }
                             }}
-                            onPointerMove={e => showTip(e, m, [`${s}: ${cnt} deals`])}
+                            onPointerMove={e => showTip(e, m, [`${s}: ${cnt} leads`])}
                             onPointerLeave={hideTip}
                           >
                             {cnt || ''}
