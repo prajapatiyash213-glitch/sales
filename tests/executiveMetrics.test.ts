@@ -38,21 +38,25 @@ describe('executiveMetrics aggregation & MQL rules', () => {
   it('strictly treats only Prospect (Meeting/Demo done) status as MQL', () => {
     const leads: Lead[] = [
       makeLead('l1', { lead_status: 'Prospect (Meeting/Demo done)', lead_stage: 'Qualified', connect_date: '2026-12-06' }),
-      makeLead('l2', { lead_status: 'Demo Scheduled', lead_stage: 'Proposal', connect_date: '2026-12-06' }),
+      makeLead('l2', { lead_status: 'Contacted', lead_stage: 'Discovery', connect_date: '2026-12-06' }),
       makeLead('l3', { lead_status: 'New', lead_stage: 'Discovery' })
     ];
 
     const dealRows = buildDealRows(leads, profiles, todayDt);
     assert.equal(dealRows[0].mql, true);
     assert.equal(dealRows[0].engaged, true);
+    assert.equal(dealRows[0].contacted, false);
     assert.equal(dealRows[1].mql, false);
     assert.equal(dealRows[1].engaged, true);
+    assert.equal(dealRows[1].contacted, true);
     assert.equal(dealRows[2].mql, false);
     assert.equal(dealRows[2].engaged, false);
+    assert.equal(dealRows[2].contacted, false);
 
     const kpi = computeKpiStats(dealRows, 20, 'month', '', todayDt, '2026-12');
     assert.equal(kpi.mqlCount, 1);
     assert.equal(kpi.engagedCount, 2);
+    assert.equal(kpi.contactedCount, 1);
     assert.equal(kpi.activeTarget, 20);
     assert.equal(kpi.isTargetDone, false);
   });

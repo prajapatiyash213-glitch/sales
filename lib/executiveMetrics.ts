@@ -29,6 +29,7 @@ export interface DealRow {
   nextYmd: string;
   overdue: boolean;
   engaged: boolean;
+  contacted: boolean;
   demoScheduled: boolean;
   demoDone: boolean;
   mql: boolean;
@@ -113,6 +114,7 @@ export function buildDealRows(
 
     const stageIdx = STAGE_ORDER.indexOf(stage);
     const engaged = isAttendedLead(l) || stage !== 'Discovery';
+    const contacted = status === 'Contacted';
     const demoDone = status === 'Prospect (Meeting/Demo done)' || stageIdx >= STAGE_ORDER.indexOf('Proposal');
     const demoScheduled =
       status === 'Demo Scheduled' || demoDone || stageIdx >= STAGE_ORDER.indexOf('Pilot/POC');
@@ -151,6 +153,7 @@ export function buildDealRows(
       nextYmd,
       overdue,
       engaged,
+      contacted,
       demoScheduled,
       demoDone,
       mql
@@ -192,6 +195,7 @@ export function computeKpiStats(
 
   const activeTarget = Math.max(0, monthlyTarget || 0) * activeMonths;
   const engagedCount = rows.filter(d => d.engaged).length;
+  const contactedCount = rows.filter(d => d.contacted).length;
   const demoScheduledList = rows.filter(d => d.demoScheduled);
   const demoDoneList = rows.filter(d => d.demoDone);
   const mqlCount = rows.filter(d => d.mql).length;
@@ -215,6 +219,7 @@ export function computeKpiStats(
     isTargetDone,
     achievementRatio,
     engagedCount,
+    contactedCount,
     demoScheduledCount: demoScheduledList.length,
     demoUpcomingCount: Math.max(0, demoScheduledList.length - demoDoneList.length),
     demoDoneCount: demoDoneList.length,

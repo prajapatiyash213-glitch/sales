@@ -612,9 +612,9 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         </div>
 
         <div className="exec-card exec-kpi hero">
-          <div className="exec-kpi-label">Leads Connected</div>
-          <div className="exec-kpi-val num">{kpiStats.engagedCount}</div>
-          <div className="exec-kpi-sub">{pctText(kpiStats.engagedCount, rows.length)} of total leads</div>
+          <div className="exec-kpi-label">Contacted</div>
+          <div className="exec-kpi-val num">{kpiStats.contactedCount}</div>
+          <div className="exec-kpi-sub">{pctText(kpiStats.contactedCount, rows.length)} of total leads</div>
         </div>
 
         <div className="exec-card exec-kpi hero">
