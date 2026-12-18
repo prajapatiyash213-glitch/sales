@@ -68,4 +68,25 @@ describe('metaHelper metadata encode/decode roundtrip', () => {
     assert.equal(enriched.connect_medium, 'Phone');
     assert.equal(enriched.extra_followups[0].date, '2026-12-12');
   });
+
+  it('preserves Follow-up 3 & 4 from comment metadata even when native column is default []', () => {
+    const encoded = encodeLeadComments('Intro call', {
+      connect_medium: 'Phone',
+      followup2_medium: 'Email',
+      extra_followups: [
+        { date: '2026-12-15', medium: 'LinkedIn', comments: 'Follow-up 3 message' },
+        { date: '2026-12-18', medium: 'WhatsApp', comments: 'Follow-up 4 ping' }
+      ]
+    });
+
+    const enriched = enrichLeadRecord({
+      id: '2',
+      email: 'lead@corp.com',
+      comments: encoded,
+      extra_followups: []
+    });
+    assert.equal(enriched.extra_followups.length, 2);
+    assert.equal(enriched.extra_followups[0].comments, 'Follow-up 3 message');
+    assert.equal(enriched.extra_followups[1].medium, 'WhatsApp');
+  });
 });

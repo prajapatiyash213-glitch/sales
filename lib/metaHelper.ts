@@ -472,9 +472,15 @@ export function enrichLeadRecord(lead: any, metaCache: Record<string, any> = {})
   const connectMedium = lead.connect_medium || commentMeta.connect_medium || idMeta?.connectMedium || emailMeta?.connectMedium || '';
   const followup2Date = parseFlexibleDate(lead.followup2_date) || lead.followup2_date || null;
   const followup2Medium = lead.followup2_medium || commentMeta.followup2_medium || idMeta?.followup2Medium || emailMeta?.followup2Medium || '';
-  const extraFollowups = sanitizeExtraFollowups(
-    lead.extra_followups ?? commentMeta.extra_followups ?? idMeta?.extraFollowups ?? emailMeta?.extraFollowups ?? []
-  );
+  const nativeExtras = sanitizeExtraFollowups(lead.extra_followups);
+  const commentExtras = sanitizeExtraFollowups(commentMeta.extra_followups);
+  const cachedExtras = sanitizeExtraFollowups(idMeta?.extraFollowups ?? emailMeta?.extraFollowups ?? []);
+  const extraFollowups =
+    nativeExtras.length > 0
+      ? nativeExtras
+      : commentExtras.length > 0
+      ? commentExtras
+      : cachedExtras;
 
   return {
     ...lead,

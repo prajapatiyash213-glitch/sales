@@ -5,6 +5,7 @@ import { BRANDS, FOLLOWUP_MEDIUMS, SOURCES, STAGES, STATUSES } from '@/lib/const
 import { describeActivity, fmtDateTime, formatMemberName, normalizeStageValue, normalizeStatusValue, today } from '@/lib/format';
 import type { Activity, ExtraFollowup, Lead, Profile } from '@/lib/types';
 import { encodeLeadComments, decodeLeadComments, parseFlexibleDate, sanitizeAndExtractEmail, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
+import { stripOptionalLeadColumns } from '@/lib/leadsRepo';
 
 type Form = {
   first_name: string; last_name: string; designation: string; mobile_phone: string; corporate_phone: string;
@@ -71,7 +72,12 @@ function fromLead(l: Lead): Form {
     mob = rawLegacy;
   }
 
-  const rawExtras = l.extra_followups ?? meta.extra_followups ?? cached.extraFollowups ?? [];
+  const rawExtras =
+    Array.isArray(l.extra_followups) && l.extra_followups.length > 0
+      ? l.extra_followups
+      : Array.isArray(meta.extra_followups) && meta.extra_followups.length > 0
+      ? meta.extra_followups
+      : cached.extraFollowups ?? [];
   const extraFollowups: ExtraFollowup[] = Array.isArray(rawExtras)
     ? rawExtras
         .filter((item: any) => item && typeof item === 'object')
@@ -300,9 +306,12 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
       lead_source: effectiveLeadSource,
       lead_stage: effectiveLeadStage,
       connect_date: effectiveConnectDate,
+      connect_medium: effectiveConnectMedium || null,
       comments: storedComments || null,
       followup2_date: effectiveFollowup2Date,
+      followup2_medium: effectiveFollowup2Medium || null,
       followup2_comments: effectiveFollowup2Comments,
+      extra_followups: effectiveExtraFollowups,
       lead_status: effectiveLeadStatus
     };
 
@@ -338,14 +347,7 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
       error = res.error;
 
       if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-        const fallbackPayload = { ...payload };
-        delete fallbackPayload.first_name;
-        delete fallbackPayload.last_name;
-        delete fallbackPayload.designation;
-        delete fallbackPayload.mobile_phone;
-        delete fallbackPayload.corporate_phone;
-        delete fallbackPayload.contact_no;
-        if (error.message?.includes('company')) delete fallbackPayload.company;
+        const fallbackPayload = stripOptionalLeadColumns(payload, error.message);
 
         const retry = targetLead
           ? await supabase.from('leads').update(fallbackPayload).eq('id', targetLead.id).select().maybeSingle()

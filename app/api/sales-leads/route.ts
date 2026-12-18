@@ -250,7 +250,9 @@ export async function PATCH(req: Request) {
       'corporate_phone' in sanitized || 'corporatePhone' in sanitized ||
       'first_name' in sanitized || 'firstName' in sanitized ||
       'last_name' in sanitized || 'lastName' in sanitized ||
-      'designation' in sanitized || 'comments' in sanitized;
+      'designation' in sanitized || 'comments' in sanitized ||
+      'connect_medium' in sanitized || 'followup2_medium' in sanitized ||
+      'extra_followups' in sanitized;
 
     if (hasMetaChanges) {
       const { data: curLead } = await supabase.from('leads').select('*').eq('id', id).maybeSingle();
@@ -263,6 +265,9 @@ export async function PATCH(req: Request) {
         const nextCorp = ('corporate_phone' in sanitized) ? cleanValue(sanitized.corporate_phone) : (('corporatePhone' in sanitized) ? cleanValue(sanitized.corporatePhone) : decoded.corporate_phone);
         const nextPh = nextMob || nextCorp || (('contact_no' in sanitized) ? cleanValue(sanitized.contact_no) : (('contactNo' in sanitized) ? cleanValue(sanitized.contactNo) : decoded.contact_no));
         const nextComm = ('comments' in sanitized) ? cleanValue(sanitized.comments) : decoded.comments;
+        const nextConnectMedium = ('connect_medium' in sanitized) ? cleanValue(sanitized.connect_medium) : decoded.connect_medium;
+        const nextFollowup2Medium = ('followup2_medium' in sanitized) ? cleanValue(sanitized.followup2_medium) : decoded.followup2_medium;
+        const nextExtras = ('extra_followups' in sanitized && Array.isArray(sanitized.extra_followups)) ? sanitized.extra_followups : decoded.extra_followups;
 
         sanitized.comments = encodeLeadComments(nextComm, {
           first_name: nextFn,
@@ -270,7 +275,10 @@ export async function PATCH(req: Request) {
           designation: nextDes,
           mobile_phone: nextMob,
           corporate_phone: nextCorp,
-          contact_no: nextPh
+          contact_no: nextPh,
+          connect_medium: nextConnectMedium,
+          followup2_medium: nextFollowup2Medium,
+          extra_followups: nextExtras
         });
       }
     }
