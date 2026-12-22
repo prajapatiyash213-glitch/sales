@@ -948,7 +948,9 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                 <div className="gc-row"><span className="gc-label">Ownership:</span> <span className="owner"><span className="avatar">{initials(nameOf(l.owner_id))}</span>{nameOf(l.owner_id)}</span></div>
                 <div className="gc-row"><span className="gc-label">Lead Date:</span> <span>{fmtDate(l.lead_date)}</span></div>
                 <div className="gc-row"><span className="gc-label">Source:</span> <span>{l.lead_source}</span></div>
-                {l.followup2_date && <div className="gc-row"><span className="gc-label">Follow-up 2:</span> <FollowUp l={l} /></div>}
+                {(l.followup2_date || (l.extra_followups && l.extra_followups.some(ef => ef.date))) && (
+                  <div className="gc-row"><span className="gc-label">Follow-up:</span> <FollowUp l={l} /></div>
+                )}
                 {l.comments && <div className="gc-comments" title={l.comments}>💬 {l.comments}</div>}
               </div>
             </div>
@@ -972,11 +974,17 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
         }}
       >
         <div style={{ fontSize: 13, color: '#475569', fontWeight: 600 }}>
-          Showing{' '}
-          <strong>
-            {pageSize === 0 ? 1 : (safePage - 1) * pageSize + 1}–{pageSize === 0 ? filtered.length : Math.min(safePage * pageSize, filtered.length)}
-          </strong>{' '}
-          of <strong>{filtered.length}</strong> leads
+          {filtered.length === 0 ? (
+            <>Showing <strong>0</strong> of <strong>0</strong> leads</>
+          ) : (
+            <>
+              Showing{' '}
+              <strong>
+                {pageSize === 0 ? 1 : (safePage - 1) * pageSize + 1}–{pageSize === 0 ? filtered.length : Math.min(safePage * pageSize, filtered.length)}
+              </strong>{' '}
+              of <strong>{filtered.length}</strong> leads
+            </>
+          )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#64748B', fontWeight: 600 }}>
