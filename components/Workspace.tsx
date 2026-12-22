@@ -395,6 +395,14 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           <option value="all">All statuses</option>
           {STATUSES.map(s => <option key={s}>{s}</option>)}
         </select>
+        <select
+          value={stage ?? 'all'}
+          onChange={e => setStage(e.target.value === 'all' ? null : e.target.value)}
+          aria-label="Filter by lead stage"
+        >
+          <option value="all">All stages</option>
+          {STAGES.map(s => <option key={s.key} value={s.key}>{s.key}</option>)}
+        </select>
         <button
           className={`btn ${pendingOnly ? 'on-danger' : ''}`}
           onClick={() => setPendingOnly(v => !v)}
