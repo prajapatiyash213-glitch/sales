@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { FOLLOWUP_MEDIUMS, STATUSES } from '@/lib/constants';
+import { deriveStageFromStatus } from '@/lib/format';
 import {
   buildDealRows,
   buildMonthlyTrackRows,
@@ -136,14 +137,34 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     setTip(prev => (prev.visible ? { ...prev, visible: false } : prev));
   }, []);
 
+  const handleStatusFilterChange = useCallback((nextStatus: string) => {
+    setStatusFilter(nextStatus);
+    if (nextStatus && stageFilter && deriveStageFromStatus(nextStatus) !== stageFilter) {
+      setStageFilter('');
+    }
+  }, [stageFilter]);
+
+  const handleStageFilterChange = useCallback((nextStage: string) => {
+    setStageFilter(nextStage);
+    if (nextStage && statusFilter && deriveStageFromStatus(statusFilter) !== nextStage) {
+      setStatusFilter('');
+    }
+  }, [statusFilter]);
+
   const toggleFilter = useCallback((key: 'company' | 'member' | 'stage' | 'solution' | 'source' | 'medium', val: string) => {
     if (key === 'company') setCompanyFilter(prev => (prev === val ? '' : val));
     if (key === 'member') setMemberFilter(prev => (prev === val ? '' : val));
-    if (key === 'stage') setStageFilter(prev => (prev === val ? '' : val));
+    if (key === 'stage') {
+      const next = stageFilter === val ? '' : val;
+      setStageFilter(next);
+      if (next && statusFilter && deriveStageFromStatus(statusFilter) !== next) {
+        setStatusFilter('');
+      }
+    }
     if (key === 'solution') setSolutionFilter(prev => (prev === val ? '' : val));
     if (key === 'source') setSourceFilter(prev => (prev === val ? '' : val));
     if (key === 'medium') setMediumFilter(prev => (prev === val ? '' : val));
-  }, []);
+  }, [stageFilter, statusFilter]);
 
   const resetFilters = () => {
     setPeriod('month');
@@ -563,7 +584,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
           </label>
           <label className="exec-filter-field">
             <span>Stage</span>
-            <select value={stageFilter} onChange={e => setStageFilter(e.target.value)}>
+            <select value={stageFilter} onChange={e => handleStageFilterChange(e.target.value)}>
               <option value="">All stages</option>
               {filterOptions.stages.map(s => (
                 <option key={s} value={s}>{s}</option>
@@ -591,7 +612,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
           </label>
           <label className="exec-filter-field">
             <span>Lead Status</span>
-            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+            <select value={statusFilter} onChange={e => handleStatusFilterChange(e.target.value)}>
               <option value="">All statuses</option>
               {filterOptions.statuses.map(st => (
                 <option key={st} value={st}>{st}</option>

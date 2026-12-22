@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { BRANDS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
-import { downloadLeadsCsv, displayCompany, fmtDate, formatMemberName, initials, isAttendedLead, isPendingFollowup, isOverdue, normalizeStageValue, normalizeStatusValue, today } from '@/lib/format';
+import { deriveStageFromStatus, downloadLeadsCsv, displayCompany, fmtDate, formatMemberName, initials, isAttendedLead, isPendingFollowup, isOverdue, normalizeStageValue, normalizeStatusValue, today } from '@/lib/format';
 import { isValidContactNo } from '@/lib/metaHelper';
 import type { Lead, Profile } from '@/lib/types';
 import LeadEditor from './LeadEditor';
@@ -215,6 +215,20 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
     setAttendedOnly(false);
   };
 
+  const handleStatusChange = (nextStatus: string) => {
+    setStatus(nextStatus);
+    if (nextStatus !== 'all' && stage && deriveStageFromStatus(nextStatus) !== stage) {
+      setStage(null);
+    }
+  };
+
+  const handleStageChange = (nextStage: string | null) => {
+    setStage(nextStage);
+    if (nextStage && status !== 'all' && deriveStageFromStatus(status) !== nextStage) {
+      setStatus('all');
+    }
+  };
+
   // Leads scoped by owner filter:
   // - Admins and Managers see all leads or filter by owner
   // - Sales members see their own leads + leads of allowed_member_ids + leads of allowed_companies
@@ -344,7 +358,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
             <button key={s.key} className={`seg ${stage === s.key ? 'on' : ''}`}
               style={{ background: s.color, flexGrow: Math.max(n, 0.6) }}
               aria-label={`${s.key}: ${n} leads`} aria-pressed={stage === s.key}
-              onClick={() => { setStage(stage === s.key ? null : s.key); }}>
+              onClick={() => { handleStageChange(stage === s.key ? null : s.key); }}>
               <b>{n}</b><span>{s.key}</span>
             </button>
           );
@@ -391,13 +405,13 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           <option value="all">All sources</option>
           {sources.map(s => <option key={s}>{s}</option>)}
         </select>
-        <select value={status} onChange={e => setStatus(e.target.value)} aria-label="Filter by status">
+        <select value={status} onChange={e => handleStatusChange(e.target.value)} aria-label="Filter by status">
           <option value="all">All statuses</option>
           {STATUSES.map(s => <option key={s}>{s}</option>)}
         </select>
         <select
           value={stage ?? 'all'}
-          onChange={e => setStage(e.target.value === 'all' ? null : e.target.value)}
+          onChange={e => handleStageChange(e.target.value === 'all' ? null : e.target.value)}
           aria-label="Filter by lead stage"
         >
           <option value="all">All stages</option>
