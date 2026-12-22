@@ -28,6 +28,13 @@ export function normalizeStatusValue(status: string | null | undefined): string 
   return 'New';
 }
 
+export function deriveStageFromStatus(status: string | null | undefined): string {
+  const norm = normalizeStatusValue(status);
+  if (norm === 'Prospect (Meeting/Demo done)') return 'Qualified';
+  if (norm === 'Opportunity') return 'Opportunity';
+  return 'Discovery';
+}
+
 export function normalizeStageValue(stage: string | null | undefined): string {
   if (!stage) return 'Discovery';
   const validKeys = STAGES.map(s => s.key);

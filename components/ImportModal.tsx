@@ -3,6 +3,7 @@ import { useState, useRef, useEffect, useMemo, type ChangeEvent } from 'react';
 import * as XLSX from 'xlsx';
 import { createClient } from '@/lib/supabase/client';
 import type { Profile, Lead } from '@/lib/types';
+import { deriveStageFromStatus } from '@/lib/format';
 import { useToast } from './Toast';
 import { parseLeadRow, extractFromRow, encodeLeadComments, enrichLeadRecord, EMAIL_REGEX, sanitizeAndExtractEmail, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
 
@@ -204,8 +205,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
           const cleanEmail = sanitizeAndExtractEmail(email);
           if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) return; // Skip invalid rows or rows without valid emails
 
-          const stage = normalizeStage(rawStage);
           const status = normalizeStatus(rawStatus);
+          const stage = rawStage ? normalizeStage(rawStage) : deriveStageFromStatus(status);
           const matchedOwner = findMember(ownerRaw);
           const allocatedOwner = matchedOwner ?? me;
 

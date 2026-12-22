@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addDays,
+  deriveStageFromStatus,
   displayCompany,
   fmtDate,
   formatMemberName,
@@ -123,6 +124,17 @@ describe('lead helpers & normalization', () => {
     assert.equal(normalizeStatusValue('Hot'), 'Opportunity');
     assert.equal(normalizeStatusValue('Cold'), 'New');
     assert.equal(normalizeStatusValue('Dropped'), 'Postponed');
+
+    assert.equal(deriveStageFromStatus('New'), 'Discovery');
+    assert.equal(deriveStageFromStatus('Attempted to Contact'), 'Discovery');
+    assert.equal(deriveStageFromStatus('Contacted'), 'Discovery');
+    assert.equal(deriveStageFromStatus('Demo Scheduled'), 'Discovery');
+    assert.equal(deriveStageFromStatus('Prospect (Meeting/Demo done)'), 'Qualified');
+    assert.equal(deriveStageFromStatus('Junk Lead'), 'Discovery');
+    assert.equal(deriveStageFromStatus('Closed Lost'), 'Discovery');
+    assert.equal(deriveStageFromStatus('Postponed'), 'Discovery');
+    assert.equal(deriveStageFromStatus('Nurture'), 'Discovery');
+    assert.equal(deriveStageFromStatus('Opportunity'), 'Opportunity');
   });
 
   it('formats company names, dates, member names, and safeNext URLs', () => {

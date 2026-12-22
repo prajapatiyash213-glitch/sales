@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { BRANDS, FOLLOWUP_MEDIUMS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
-import { describeActivity, fmtDateTime, formatMemberName, normalizeStageValue, normalizeStatusValue, today } from '@/lib/format';
+import { deriveStageFromStatus, describeActivity, fmtDateTime, formatMemberName, normalizeStageValue, normalizeStatusValue, today } from '@/lib/format';
 import type { Activity, ExtraFollowup, Lead, Profile } from '@/lib/types';
 import { encodeLeadComments, decodeLeadComments, parseFlexibleDate, sanitizeAndExtractEmail, sanitizeExternalUrl, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
 import { stripOptionalLeadColumns } from '@/lib/leadsRepo';
@@ -161,6 +161,9 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => {
     setF(prev => {
       const next = { ...prev, [k]: v };
+      if (k === 'lead_status') {
+        next.lead_stage = deriveStageFromStatus(String(v));
+      }
       if (k === 'lead_stage' && (v === 'Closed Won' || v === 'Client' || v === 'Won')) next.lead_status = 'Opportunity';
       if (k === 'lead_stage' && (v === 'Closed Lost' || v === 'Lost')) next.lead_status = 'Postponed';
       if (((k === 'lead_status' && v !== 'New') || (k === 'lead_stage' && v !== 'Discovery')) && !next.connect_date) {
@@ -801,6 +804,9 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
               <select value={f.lead_status} onChange={e => set('lead_status', e.target.value)}>
                 {STATUSES.map(s => <option key={s}>{s}</option>)}
               </select>
+              <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                Lead Stage auto-syncs to <strong>{f.lead_stage}</strong>
+              </span>
             </label>
           </fieldset>
 
