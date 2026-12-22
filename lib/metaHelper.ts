@@ -69,7 +69,10 @@ export function sanitizeExternalUrl(val: any): string {
   try {
     const parsed = new URL(s);
     if (!['http:', 'https:'].includes(parsed.protocol)) return '';
-    if (!parsed.hostname || !parsed.hostname.includes('.')) return '';
+    const host = parsed.hostname.toLowerCase();
+    if (!host || !host.includes('.') || host === 'localhost') return '';
+    // Reject bare IPv4 / numeric placeholders like 0.0.0.0 or 127.0.0.1 and require a valid TLD
+    if (/^[\d.]+$/.test(host) || !/\.[a-z]{2,}$/i.test(host)) return '';
     return parsed.toString();
   } catch {
     return '';

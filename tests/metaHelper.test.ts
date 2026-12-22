@@ -95,6 +95,9 @@ describe('metaHelper metadata encode/decode roundtrip', () => {
   it('sanitizes and preserves Personal LinkedIn URL & Website URL end-to-end', () => {
     assert.equal(sanitizeExternalUrl('linkedin.com/in/johndoe'), 'https://linkedin.com/in/johndoe');
     assert.equal(sanitizeExternalUrl('https://acme.com'), 'https://acme.com/');
+    assert.equal(sanitizeExternalUrl('0.0.0.0'), '');
+    assert.equal(sanitizeExternalUrl('https://0.0.0.0/'), '');
+    assert.equal(sanitizeExternalUrl('127.0.0.1'), '');
     assert.equal(sanitizeExternalUrl('javascript:alert(1)'), '');
     assert.equal(sanitizeExternalUrl('user@acme.com'), '');
 
