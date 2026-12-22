@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
-import { FOLLOWUP_MEDIUMS } from '@/lib/constants';
+import { FOLLOWUP_MEDIUMS, STATUSES } from '@/lib/constants';
 import {
   buildDealRows,
   buildMonthlyTrackRows,
@@ -75,6 +75,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
   const [companyFilter, setCompanyFilter] = useState('');
   const [memberFilter, setMemberFilter] = useState('');
   const [stageFilter, setStageFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [solutionFilter, setSolutionFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
   const [mediumFilter, setMediumFilter] = useState('');
@@ -148,6 +149,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     setCompanyFilter('');
     setMemberFilter('');
     setStageFilter('');
+    setStatusFilter('');
     setSolutionFilter('');
     setSourceFilter('');
     setMediumFilter('');
@@ -174,6 +176,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     const companies = Array.from(new Set(allDeals.map(d => d.company))).sort((a, b) => a.localeCompare(b));
     const members = Array.from(new Set(allDeals.map(d => d.member))).sort((a, b) => a.localeCompare(b));
     const stages = STAGE_ORDER.filter(st => allDeals.some(d => d.stage === st));
+    const statuses = Array.from(new Set([...STATUSES, ...allDeals.map(d => d.status)]));
     const solutions = Array.from(new Set(allDeals.map(d => d.solution))).sort((a, b) => a.localeCompare(b));
     const mediumSet = new Set<string>(FOLLOWUP_MEDIUMS);
     for (const d of allDeals) {
@@ -183,11 +186,11 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     const monthSet = new Set(allDeals.map(d => d.createdYmd.slice(0, 7)).filter(m => /^\d{4}-\d{2}$/.test(m)));
     monthSet.add(currentMonthKey);
     const months = Array.from(monthSet).sort().reverse();
-    return { companies, members, stages, solutions, mediums, months };
+    return { companies, members, stages, statuses, solutions, mediums, months };
   }, [allDeals, currentMonthKey]);
 
   const getFilteredRows = useCallback(
-    (skip?: 'period' | 'company' | 'member' | 'stage' | 'solution' | 'source' | 'medium') => {
+    (skip?: 'period' | 'company' | 'member' | 'stage' | 'status' | 'solution' | 'source' | 'medium') => {
       const cutoff = skip === 'period' ? null : startOfPeriod(period, todayDate);
       return allDeals.filter(d => {
         if (skip !== 'period') {
@@ -200,6 +203,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         if (skip !== 'company' && companyFilter && d.company !== companyFilter) return false;
         if (skip !== 'member' && memberFilter && d.member !== memberFilter) return false;
         if (skip !== 'stage' && stageFilter && d.stage !== stageFilter) return false;
+        if (skip !== 'status' && statusFilter && d.status !== statusFilter) return false;
         if (skip !== 'solution' && solutionFilter && d.solution !== solutionFilter) return false;
         if (skip !== 'source' && sourceFilter && d.source !== sourceFilter) return false;
         if (skip !== 'medium' && mediumFilter) {
@@ -212,7 +216,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
         return true;
       });
     },
-    [allDeals, period, monthFilter, todayDate, companyFilter, memberFilter, stageFilter, solutionFilter, sourceFilter, mediumFilter]
+    [allDeals, period, monthFilter, todayDate, companyFilter, memberFilter, stageFilter, statusFilter, solutionFilter, sourceFilter, mediumFilter]
   );
 
   const rows = useMemo(() => getFilteredRows(), [getFilteredRows]);
@@ -228,7 +232,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     [rows, monthlyTarget, period, monthFilter, todayDate, currentMonthKey]
   );
 
-  const activeScopeLabel = [companyFilter, memberFilter, stageFilter, solutionFilter, sourceFilter, mediumFilter]
+  const activeScopeLabel = [companyFilter, memberFilter, stageFilter, statusFilter, solutionFilter, sourceFilter, mediumFilter]
     .filter(Boolean)
     .join(' · ');
 
@@ -580,6 +584,15 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
                 <option key={m} value={m}>{m}</option>
               ))}
               <option value="Not set">Not set</option>
+            </select>
+          </label>
+          <label className="exec-filter-field">
+            <span>Lead Status</span>
+            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+              <option value="">All statuses</option>
+              {filterOptions.statuses.map(st => (
+                <option key={st} value={st}>{st}</option>
+              ))}
             </select>
           </label>
         </div>
