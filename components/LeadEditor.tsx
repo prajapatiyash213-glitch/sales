@@ -268,8 +268,11 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
     const effectiveBrand = f.brand.trim() || targetLead?.brand || BRANDS[0];
     const effectiveLeadDate = f.lead_date || targetLead?.lead_date || today();
     const effectiveLeadSource = f.lead_source || targetLead?.lead_source || SOURCES[0];
-    const effectiveLeadStage = f.lead_stage || targetLead?.lead_stage || 'Discovery';
     const effectiveLeadStatus = f.lead_status || targetLead?.lead_status || 'New';
+    const rawStage = f.lead_stage || targetLead?.lead_stage || 'Discovery';
+    const effectiveLeadStage = ['Discovery', 'Qualified', 'Opportunity'].includes(rawStage)
+      ? deriveStageFromStatus(effectiveLeadStatus)
+      : rawStage;
     const effectiveConnectDate = connectDateInput
       ? (parseFlexibleDate(connectDateInput) || connectDateInput)
       : (!lead && targetLead ? (parseFlexibleDate(targetLead?.connect_date || (targetLead as any)?.date_of_connect) || null) : null);

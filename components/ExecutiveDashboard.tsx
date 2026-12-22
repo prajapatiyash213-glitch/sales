@@ -178,7 +178,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
   const filterOptions = useMemo(() => {
     const companies = Array.from(new Set(allDeals.map(d => d.company))).sort((a, b) => a.localeCompare(b));
     const members = Array.from(new Set(allDeals.map(d => d.member))).sort((a, b) => a.localeCompare(b));
-    const stages = STAGE_ORDER.filter(st => allDeals.some(d => d.stage === st));
+    const stages = STAGE_ORDER;
     const statuses = Array.from(new Set([...STATUSES, ...allDeals.map(d => d.status)]));
     const solutions = Array.from(new Set(allDeals.map(d => d.solution))).sort((a, b) => a.localeCompare(b));
     const mediumSet = new Set<string>(FOLLOWUP_MEDIUMS);
