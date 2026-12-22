@@ -12,7 +12,7 @@ const KPI_META: Record<KpiDrillKey, { title: string; subtitle: string }> = {
   },
   demoScheduled: {
     title: 'Demo Scheduled Breakdown',
-    subtitle: 'Leads with Demo Scheduled or further progressed'
+    subtitle: 'Leads with status = Demo Scheduled'
   },
   demoDone: {
     title: 'Demo Done Breakdown',

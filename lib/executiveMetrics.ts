@@ -116,8 +116,7 @@ export function buildDealRows(
     const engaged = isAttendedLead(l) || stage !== 'Discovery';
     const contacted = status === 'Contacted';
     const demoDone = status === 'Prospect (Meeting/Demo done)' || stageIdx >= STAGE_ORDER.indexOf('Proposal');
-    const demoScheduled =
-      status === 'Demo Scheduled' || demoDone || stageIdx >= STAGE_ORDER.indexOf('Pilot/POC');
+    const demoScheduled = status === 'Demo Scheduled';
     const mql = status === 'Prospect (Meeting/Demo done)';
 
     const name = [l.first_name, l.last_name].filter(Boolean).join(' ').trim() || l.email || '—';
@@ -221,7 +220,7 @@ export function computeKpiStats(
     engagedCount,
     contactedCount,
     demoScheduledCount: demoScheduledList.length,
-    demoUpcomingCount: Math.max(0, demoScheduledList.length - demoDoneList.length),
+    demoUpcomingCount: demoScheduledList.length,
     demoDoneCount: demoDoneList.length,
     mqlCount
   };

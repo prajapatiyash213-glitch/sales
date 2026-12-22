@@ -711,7 +711,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
             </span>
           </div>
           <div className="exec-kpi-val num">{kpiStats.demoDoneCount}</div>
-          <div className="exec-kpi-sub">{pctText(kpiStats.demoDoneCount, kpiStats.demoScheduledCount)} of scheduled</div>
+          <div className="exec-kpi-sub">{pctText(kpiStats.demoDoneCount, kpiStats.demoDoneCount + kpiStats.demoScheduledCount)} of total demos</div>
         </button>
 
         <button
