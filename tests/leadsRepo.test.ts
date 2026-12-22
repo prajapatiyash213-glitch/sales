@@ -18,6 +18,8 @@ describe('leadsRepo schema fallback helpers', () => {
       first_name: 'A',
       last_name: 'B',
       mobile_phone: '9999999999',
+      linkedin_url: 'https://linkedin.com/in/a',
+      website_url: 'https://acme.com',
       connect_medium: 'Phone',
       followup2_medium: 'Email',
       extra_followups: [{ date: '2026-12-10', comments: '' }],
@@ -28,6 +30,8 @@ describe('leadsRepo schema fallback helpers', () => {
     assert.equal(stripped.email, 'a@b.com');
     assert.equal(stripped.company, 'Acme');
     assert.equal('first_name' in stripped, false);
+    assert.equal('linkedin_url' in stripped, false);
+    assert.equal('website_url' in stripped, false);
     assert.equal('connect_medium' in stripped, false);
     assert.equal('extra_followups' in stripped, false);
 

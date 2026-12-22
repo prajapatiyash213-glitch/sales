@@ -4,11 +4,13 @@ import { createClient } from '@/lib/supabase/client';
 import { BRANDS, FOLLOWUP_MEDIUMS, SOURCES, STAGES, STATUSES } from '@/lib/constants';
 import { describeActivity, fmtDateTime, formatMemberName, normalizeStageValue, normalizeStatusValue, today } from '@/lib/format';
 import type { Activity, ExtraFollowup, Lead, Profile } from '@/lib/types';
-import { encodeLeadComments, decodeLeadComments, parseFlexibleDate, sanitizeAndExtractEmail, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
+import { encodeLeadComments, decodeLeadComments, parseFlexibleDate, sanitizeAndExtractEmail, sanitizeExternalUrl, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
 import { stripOptionalLeadColumns } from '@/lib/leadsRepo';
+import { LinkedInIcon, WebsiteIcon } from './workspace/LeadCells';
 
 type Form = {
   first_name: string; last_name: string; designation: string; mobile_phone: string; corporate_phone: string;
+  linkedin_url: string; website_url: string;
   email: string; company: string; brand: string; owner_id: string; lead_date: string; lead_source: string; lead_stage: string;
   connect_date: string; connect_medium: string; comments: string;
   followup2_date: string; followup2_medium: string; followup2_comments: string;
@@ -35,6 +37,7 @@ function blank(me: Profile, people: Profile[], canManage: boolean): Form {
   const currentDate = today();
   return {
     first_name: '', last_name: '', designation: '', mobile_phone: '', corporate_phone: '',
+    linkedin_url: '', website_url: '',
     email: '', company: '', brand: BRANDS[0], owner_id: canManage ? (firstMember?.id ?? me.id) : me.id,
     lead_date: currentDate, lead_source: SOURCES[0], lead_stage: 'Discovery',
     connect_date: '', connect_medium: '', comments: '',
@@ -94,6 +97,8 @@ function fromLead(l: Lead): Form {
     designation: l.designation || meta.designation || cached.designation || '',
     mobile_phone: mob,
     corporate_phone: corp,
+    linkedin_url: sanitizeExternalUrl(l.linkedin_url || meta.linkedin_url || cached.linkedinUrl || cached.linkedin_url || ''),
+    website_url: sanitizeExternalUrl(l.website_url || meta.website_url || cached.websiteUrl || cached.website_url || ''),
     email: l.email || '',
     company: l.company || cached.company || '',
     brand: l.brand || BRANDS[0],
@@ -176,6 +181,12 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
     else if (!EMAIL_RE.test(email)) e.email = 'This email looks incomplete. Check for a missing @ or domain.';
     if (!f.brand.trim()) e.brand = 'Select the brand.';
     if (!f.lead_date) e.lead_date = 'Pick the date the lead came in.';
+    if (f.linkedin_url.trim() && !sanitizeExternalUrl(f.linkedin_url)) {
+      e.linkedin_url = 'Enter a valid Personal LinkedIn URL (e.g. https://linkedin.com/in/username).';
+    }
+    if (f.website_url.trim() && !sanitizeExternalUrl(f.website_url)) {
+      e.website_url = 'Enter a valid Website URL (e.g. https://company.com).';
+    }
     const connectDateInput = (overrideConnectDate ?? f.connect_date).trim();
     const needsConnectDate = f.lead_status !== 'New' || f.lead_stage !== 'Discovery';
     if (needsConnectDate && !connectDateInput) {
@@ -244,6 +255,12 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
       ? (f.corporate_phone.trim() || targetLead?.corporate_phone || targetMeta.corporate_phone || '')
       : f.corporate_phone.trim();
     const effectiveContactNo = effectiveMobilePhone || effectiveCorporatePhone || '';
+    const effectiveLinkedinUrl = lead
+      ? sanitizeExternalUrl(f.linkedin_url)
+      : (sanitizeExternalUrl(f.linkedin_url) || sanitizeExternalUrl(targetLead?.linkedin_url || targetMeta.linkedin_url));
+    const effectiveWebsiteUrl = lead
+      ? sanitizeExternalUrl(f.website_url)
+      : (sanitizeExternalUrl(f.website_url) || sanitizeExternalUrl(targetLead?.website_url || targetMeta.website_url));
     const effectiveCompany = (f.company.trim() || targetLead?.company || '').replace(/\s+/g, ' ').trim();
     const effectiveBrand = f.brand.trim() || targetLead?.brand || BRANDS[0];
     const effectiveLeadDate = f.lead_date || targetLead?.lead_date || today();
@@ -286,6 +303,8 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
       mobile_phone: effectiveMobilePhone,
       corporate_phone: effectiveCorporatePhone,
       contact_no: effectiveContactNo,
+      linkedin_url: effectiveLinkedinUrl,
+      website_url: effectiveWebsiteUrl,
       connect_medium: effectiveConnectMedium,
       followup2_medium: effectiveFollowup2Medium,
       extra_followups: effectiveExtraFollowups
@@ -298,6 +317,8 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
       mobile_phone: effectiveMobilePhone || null,
       corporate_phone: effectiveCorporatePhone || null,
       contact_no: effectiveContactNo || null,
+      linkedin_url: effectiveLinkedinUrl || null,
+      website_url: effectiveWebsiteUrl || null,
       email,
       company: effectiveCompany || null,
       brand: effectiveBrand,
@@ -369,6 +390,8 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
           mobilePhone: effectiveMobilePhone,
           corporatePhone: effectiveCorporatePhone,
           contactNo: effectiveContactNo,
+          linkedinUrl: effectiveLinkedinUrl,
+          websiteUrl: effectiveWebsiteUrl,
           company: effectiveCompany,
           connectMedium: effectiveConnectMedium,
           followup2Medium: effectiveFollowup2Medium,
@@ -472,6 +495,58 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
                   {!BRANDS.includes(f.brand) && f.brand && <option value={f.brand}>{f.brand}</option>}
                 </select>
                 {errors.brand && <span className="err">{errors.brand}</span>}
+              </label>
+            </div>
+            <div className="grid2">
+              <label className="f">
+                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <LinkedInIcon size={14} />
+                    <span>Personal LinkedIn URL</span>
+                  </span>
+                  {sanitizeExternalUrl(f.linkedin_url) && (
+                    <a
+                      href={sanitizeExternalUrl(f.linkedin_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: 11, fontWeight: 700, color: '#0A66C2', textDecoration: 'none' }}
+                    >
+                      Open ↗
+                    </a>
+                  )}
+                </span>
+                <input
+                  type="url"
+                  value={f.linkedin_url}
+                  onChange={e => set('linkedin_url', e.target.value)}
+                  placeholder="https://www.linkedin.com/in/username"
+                />
+                {errors.linkedin_url && <span className="err">{errors.linkedin_url}</span>}
+              </label>
+              <label className="f">
+                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#0F766E' }}>
+                    <WebsiteIcon size={14} />
+                    <span style={{ color: 'inherit' }}>Website URL</span>
+                  </span>
+                  {sanitizeExternalUrl(f.website_url) && (
+                    <a
+                      href={sanitizeExternalUrl(f.website_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: 11, fontWeight: 700, color: '#0F766E', textDecoration: 'none' }}
+                    >
+                      Open ↗
+                    </a>
+                  )}
+                </span>
+                <input
+                  type="url"
+                  value={f.website_url}
+                  onChange={e => set('website_url', e.target.value)}
+                  placeholder="https://company.com"
+                />
+                {errors.website_url && <span className="err">{errors.website_url}</span>}
               </label>
             </div>
             <div className="grid2">

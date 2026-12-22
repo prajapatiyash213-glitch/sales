@@ -55,6 +55,27 @@ export function isValidText(val: string): boolean {
   return true;
 }
 
+export function sanitizeExternalUrl(val: any): string {
+  if (!val) return '';
+  let s = String(val).trim();
+  if (!s) return '';
+  const low = s.toLowerCase();
+  if (low === 'undefined' || low === 'null' || low === 'n/a' || low === '-') return '';
+  if (s.includes('@') || /\s/.test(s)) return '';
+  if (/^(javascript|data|vbscript|file):/i.test(s)) return '';
+  if (!/^https?:\/\//i.test(s)) {
+    s = `https://${s.replace(/^\/+/, '')}`;
+  }
+  try {
+    const parsed = new URL(s);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return '';
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
 export interface ExtractOptions {
   excludeKeySubstrings?: string[];
   validator?: (val: string) => boolean;
@@ -258,6 +279,26 @@ export const CONTACT_NO_ALIASES = [
 ];
 export const EMAIL_ALIASES = ['email', 'email id', 'work email', 'email address', 'lead email'];
 export const COMPANY_ALIASES = ['company', 'company name', 'company name for emails', 'client', 'account', 'organization'];
+export const LINKEDIN_URL_ALIASES = [
+  'person linkedin url',
+  'personal linkedin url',
+  'personal linkedin',
+  'linkedin url',
+  'linkedin profile',
+  'linkedin link',
+  'linkedin',
+  'linkedin_url'
+];
+export const WEBSITE_URL_ALIASES = [
+  'website',
+  'company website',
+  'website url',
+  'company url',
+  'company domain',
+  'domain',
+  'homepage',
+  'website_url'
+];
 
 export const CONNECT_DATE_ALIASES = [
   'date of connect',
@@ -340,9 +381,19 @@ export function parseLeadRow(row: Record<string, any>) {
   const contactNo = validMobile || validCorporate || '';
   const email = extractEmailFromRow(row);
   const company = extractFromRow(row, COMPANY_ALIASES, {
-    excludeKeySubstrings: ['email', 'mail', 'user', 'owner', 'contact', 'person', 'phone'],
+    excludeKeySubstrings: ['email', 'mail', 'user', 'owner', 'contact', 'person', 'phone', 'linkedin', 'website', 'url'],
     validator: isValidText
   });
+  const rawLinkedinUrl = extractFromRow(row, LINKEDIN_URL_ALIASES, {
+    excludeKeySubstrings: ['company', 'email', 'mail', 'status', 'source'],
+    validator: (v) => Boolean(sanitizeExternalUrl(v))
+  });
+  const rawWebsiteUrl = extractFromRow(row, WEBSITE_URL_ALIASES, {
+    excludeKeySubstrings: ['linkedin', 'facebook', 'twitter', 'instagram', 'email', 'apollo'],
+    validator: (v) => Boolean(sanitizeExternalUrl(v))
+  });
+  const linkedinUrl = sanitizeExternalUrl(rawLinkedinUrl);
+  const websiteUrl = sanitizeExternalUrl(rawWebsiteUrl);
   const connectDate = parseFlexibleDate(extractFromRow(row, CONNECT_DATE_ALIASES));
   const comments = extractFromRow(row, COMMENTS_ALIASES);
   const followup2Date = parseFlexibleDate(extractFromRow(row, FOLLOWUP2_DATE_ALIASES));
@@ -357,6 +408,8 @@ export function parseLeadRow(row: Record<string, any>) {
     contactNo,
     email,
     company: isValidText(company) ? company : '',
+    linkedinUrl,
+    websiteUrl,
     connectDate,
     comments,
     followup2Date,
@@ -391,6 +444,8 @@ export function encodeLeadComments(
     contact_no?: string | null;
     mobile_phone?: string | null;
     corporate_phone?: string | null;
+    linkedin_url?: string | null;
+    website_url?: string | null;
     connect_medium?: string | null;
     followup2_medium?: string | null;
     extra_followups?: ExtraFollowupMeta[] | null;
@@ -411,6 +466,14 @@ export function encodeLeadComments(
   };
   if (meta.connect_medium && meta.connect_medium.trim()) {
     payload.connect_medium = meta.connect_medium.trim();
+  }
+  const cleanLinkedin = sanitizeExternalUrl(meta.linkedin_url);
+  if (cleanLinkedin) {
+    payload.linkedin_url = cleanLinkedin;
+  }
+  const cleanWebsite = sanitizeExternalUrl(meta.website_url);
+  if (cleanWebsite) {
+    payload.website_url = cleanWebsite;
   }
   if (meta.followup2_medium && meta.followup2_medium.trim()) {
     payload.followup2_medium = meta.followup2_medium.trim();
@@ -468,6 +531,12 @@ export function enrichLeadRecord(lead: any, metaCache: Record<string, any> = {})
   const contactNo = mobilePhone || corporatePhone || legacyContactNo;
   const rawCompany = lead.company || idMeta?.company || emailMeta?.company || '';
   const company = isValidText(rawCompany) ? rawCompany : '';
+  const linkedinUrl = sanitizeExternalUrl(
+    lead.linkedin_url || commentMeta.linkedin_url || idMeta?.linkedinUrl || idMeta?.linkedin_url || emailMeta?.linkedinUrl || emailMeta?.linkedin_url || ''
+  );
+  const websiteUrl = sanitizeExternalUrl(
+    lead.website_url || commentMeta.website_url || idMeta?.websiteUrl || idMeta?.website_url || emailMeta?.websiteUrl || emailMeta?.website_url || ''
+  );
   const connectDate = parseFlexibleDate(lead.connect_date || lead.date_of_connect) || lead.connect_date || lead.date_of_connect || null;
   const connectMedium = lead.connect_medium || commentMeta.connect_medium || idMeta?.connectMedium || emailMeta?.connectMedium || '';
   const followup2Date = parseFlexibleDate(lead.followup2_date) || lead.followup2_date || null;
@@ -497,6 +566,8 @@ export function enrichLeadRecord(lead: any, metaCache: Record<string, any> = {})
     mobile_phone: mobilePhone,
     corporate_phone: corporatePhone,
     contact_no: contactNo,
+    linkedin_url: linkedinUrl,
+    website_url: websiteUrl,
     company
   };
 }

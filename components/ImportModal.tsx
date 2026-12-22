@@ -23,6 +23,8 @@ interface ParsedLead {
   mobile_phone?: string;
   corporate_phone?: string;
   contact_no?: string;
+  linkedin_url?: string;
+  website_url?: string;
   email: string;
   company?: string;
   brand: string;
@@ -214,6 +216,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
             mobile_phone: mobilePhone,
             corporate_phone: corporatePhone,
             contact_no: contactNo,
+            linkedin_url: parsed.linkedinUrl,
+            website_url: parsed.websiteUrl,
             email: cleanEmail,
             company,
             brand,
@@ -376,7 +380,9 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
             designation: l.designation,
             mobile_phone: l.mobile_phone,
             corporate_phone: l.corporate_phone,
-            contact_no: l.mobile_phone || l.corporate_phone || l.contact_no
+            contact_no: l.mobile_phone || l.corporate_phone || l.contact_no,
+            linkedin_url: l.linkedin_url,
+            website_url: l.website_url
           });
           return {
             first_name: l.first_name || null,
@@ -385,6 +391,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
             mobile_phone: l.mobile_phone || null,
             corporate_phone: l.corporate_phone || null,
             contact_no: l.mobile_phone || l.corporate_phone || l.contact_no || null,
+            linkedin_url: l.linkedin_url || null,
+            website_url: l.website_url || null,
             email: l.email.trim().toLowerCase(),
             company: l.company || null,
             brand: l.brand,
@@ -419,7 +427,7 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
           insertedLeads = firstTry.data;
           error = firstTry.error;
           if (error && (error.code === 'PGRST204' || error.message?.includes('column') || error.message?.includes('company'))) {
-            const fallbackInsert = insertData.map(({ first_name, last_name, designation, mobile_phone, corporate_phone, contact_no, company, ...rest }: any) => {
+            const fallbackInsert = insertData.map(({ first_name, last_name, designation, mobile_phone, corporate_phone, contact_no, linkedin_url, website_url, company, ...rest }: any) => {
               const item: any = { ...rest };
               if (!error.message?.includes('company')) item.company = company;
               return item;
@@ -450,6 +458,8 @@ export default function ImportModal({ open, onClose, me, people, reload, leads =
             mobilePhone: p.mobile_phone || '',
             corporatePhone: p.corporate_phone || '',
             contactNo: p.mobile_phone || p.corporate_phone || p.contact_no || '',
+            linkedinUrl: p.linkedin_url || '',
+            websiteUrl: p.website_url || '',
             company: p.company || ''
           };
           metaCache[metaKey] = meta;

@@ -28,6 +28,8 @@ export interface Lead {
   contact_no?: string | null;
   mobile_phone?: string | null;
   corporate_phone?: string | null;
+  linkedin_url?: string | null;
+  website_url?: string | null;
   company?: string | null;
   brand: string;
   owner_id: string;

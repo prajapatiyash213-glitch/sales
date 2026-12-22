@@ -8,7 +8,7 @@ import type { Lead, Profile } from '@/lib/types';
 import LeadEditor from './LeadEditor';
 import ImportModal from './ImportModal';
 import { useToast } from './Toast';
-import { FollowUp, StagePill, StatusPill, statusClass } from './workspace/LeadCells';
+import { FollowUp, LeadProfileIcons, StagePill, StatusPill, statusClass } from './workspace/LeadCells';
 
 interface Props {
   leads: Lead[];
@@ -254,6 +254,8 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
           l.corporate_phone,
           l.contact_no,
           l.email,
+          l.linkedin_url,
+          l.website_url,
           lCompany,
           l.brand,
           nameOf(l.owner_id),
@@ -617,7 +619,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     </th>
                   )}
                   <th>First Name</th><th>Last Name</th><th>Designation</th><th>Mobile Phone</th><th>Corporate Phone</th>
-                  <th>Email</th><th>Company</th><th>Brand</th><th>Ownership</th><th>Lead Date</th><th>Lead Source</th><th>Lead Stage</th>
+                  <th>Email</th><th>Company</th><th>Links</th><th>Brand</th><th>Ownership</th><th>Lead Date</th><th>Lead Source</th><th>Lead Stage</th>
                   <th>Date of Connect</th><th>Comments</th><th>Follow-up 2 Date</th><th>Comments</th><th>Lead Status</th>
                   {isAdmin && <th style={{ textAlign: 'center', width: 70 }}>Action</th>}
                 </tr></thead>
@@ -650,6 +652,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     <td>{l.corporate_phone && isValidContactNo(l.corporate_phone) ? <a href={`tel:${l.corporate_phone}`} onClick={e => e.stopPropagation()} style={{ color: '#0F766E', textDecoration: 'none', fontWeight: 600 }}>{l.corporate_phone}</a> : '—'}</td>
                     <td>{l.email}</td>
                     <td><strong>{displayCompany(l)}</strong></td>
+                    <td><LeadProfileIcons l={l} /></td>
                     <td><strong>{l.brand}</strong></td>
                     <td>
                       {canManage ? (
@@ -851,6 +854,9 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                   <dt>Source</dt><dd>{l.lead_source}</dd>
                   <dt>Lead date</dt><dd>{fmtDate(l.lead_date)}</dd>
                   <dt>Follow-up 2</dt><dd><FollowUp l={l} /></dd>
+                  {(l.linkedin_url || l.website_url) && (
+                    <><dt>Links</dt><dd><LeadProfileIcons l={l} hideEmpty /></dd></>
+                  )}
                 </dl>
               </button>
             ))}
@@ -929,6 +935,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                 {l.designation && <div className="gc-row"><span className="gc-label">Role:</span> <span>{l.designation}</span></div>}
                 {l.mobile_phone && isValidContactNo(l.mobile_phone) && <div className="gc-row"><span className="gc-label">Mobile:</span> <a href={`tel:${l.mobile_phone}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none' }}>{l.mobile_phone}</a></div>}
                 {l.corporate_phone && isValidContactNo(l.corporate_phone) && <div className="gc-row"><span className="gc-label">Corporate:</span> <a href={`tel:${l.corporate_phone}`} onClick={e => e.stopPropagation()} style={{ color: '#0F766E', textDecoration: 'none' }}>{l.corporate_phone}</a></div>}
+                {(l.linkedin_url || l.website_url) && <div className="gc-row"><span className="gc-label">Links:</span> <LeadProfileIcons l={l} hideEmpty /></div>}
                 <div className="gc-row"><span className="gc-label">Stage:</span> <StagePill stage={l.lead_stage} /></div>
                 <div className="gc-row"><span className="gc-label">Ownership:</span> <span className="owner"><span className="avatar">{initials(nameOf(l.owner_id))}</span>{nameOf(l.owner_id)}</span></div>
                 <div className="gc-row"><span className="gc-label">Lead Date:</span> <span>{fmtDate(l.lead_date)}</span></div>

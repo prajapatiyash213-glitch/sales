@@ -7,6 +7,8 @@ export const OPTIONAL_LEAD_COLUMNS = [
   'mobile_phone',
   'corporate_phone',
   'contact_no',
+  'linkedin_url',
+  'website_url',
   'connect_medium',
   'followup2_medium',
   'extra_followups'

@@ -7,7 +7,9 @@ import {
   isValidContactNo,
   normalizePhoneForDedupe,
   parseFlexibleDate,
-  sanitizeAndExtractEmail
+  parseLeadRow,
+  sanitizeAndExtractEmail,
+  sanitizeExternalUrl
 } from '../lib/metaHelper';
 
 describe('metaHelper validation & parsing', () => {
@@ -88,5 +90,29 @@ describe('metaHelper metadata encode/decode roundtrip', () => {
     assert.equal(enriched.extra_followups.length, 2);
     assert.equal(enriched.extra_followups[0].comments, 'Follow-up 3 message');
     assert.equal(enriched.extra_followups[1].medium, 'WhatsApp');
+  });
+
+  it('sanitizes and preserves Personal LinkedIn URL & Website URL end-to-end', () => {
+    assert.equal(sanitizeExternalUrl('linkedin.com/in/johndoe'), 'https://linkedin.com/in/johndoe');
+    assert.equal(sanitizeExternalUrl('https://acme.com'), 'https://acme.com/');
+    assert.equal(sanitizeExternalUrl('javascript:alert(1)'), '');
+    assert.equal(sanitizeExternalUrl('user@acme.com'), '');
+
+    const parsed = parseLeadRow({
+      'First Name': 'John',
+      Email: 'john@acme.com',
+      'Person Linkedin Url': 'www.linkedin.com/in/johndoe',
+      Website: 'acme.com'
+    });
+    assert.equal(parsed.linkedinUrl, 'https://www.linkedin.com/in/johndoe');
+    assert.equal(parsed.websiteUrl, 'https://acme.com/');
+
+    const encoded = encodeLeadComments('Intro note', {
+      linkedin_url: parsed.linkedinUrl,
+      website_url: parsed.websiteUrl
+    });
+    const hydrated = enrichLeadRecord({ id: '9', email: 'john@acme.com', comments: encoded });
+    assert.equal(hydrated.linkedin_url, 'https://www.linkedin.com/in/johndoe');
+    assert.equal(hydrated.website_url, 'https://acme.com/');
   });
 });
