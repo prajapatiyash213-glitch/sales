@@ -28,6 +28,7 @@ import {
 } from './executive/executiveTypes';
 import CompanyDealsCard from './executive/CompanyDealsCard';
 import FollowUpsCard from './executive/FollowUpsCard';
+import KpiBreakdownCard, { type KpiDrillKey } from './executive/KpiBreakdownCard';
 import MediumBreakdownCard from './executive/MediumBreakdownCard';
 import MonthlyMqlTrackCard from './executive/MonthlyMqlTrackCard';
 import DealsReadOnlyCard from './executive/DealsReadOnlyCard';
@@ -79,6 +80,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
   const [solutionFilter, setSolutionFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
   const [mediumFilter, setMediumFilter] = useState('');
+  const [kpiDrill, setKpiDrill] = useState<KpiDrillKey | ''>('');
   const [monthlyTarget, setMonthlyTarget] = useState<number>(20);
 
   // Deals & Company search & sort
@@ -153,6 +155,7 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
     setSolutionFilter('');
     setSourceFilter('');
     setMediumFilter('');
+    setKpiDrill('');
     setSearchQuery('');
     setCompanySearch('');
   };
@@ -624,30 +627,111 @@ export default function ExecutiveDashboard({ me, initialLeads = [], initialProfi
           <div className="exec-kpi-sub">created in period</div>
         </div>
 
-        <div className="exec-card exec-kpi hero">
-          <div className="exec-kpi-label">Contacted</div>
+        <button
+          type="button"
+          className="exec-card exec-kpi hero"
+          onClick={() => setKpiDrill(prev => (prev === 'contacted' ? '' : 'contacted'))}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            background: kpiDrill === 'contacted' ? '#FFF7ED' : undefined,
+            borderColor: kpiDrill === 'contacted' ? '#FF6B00' : undefined
+          }}
+          title="Click to view who contacted these leads"
+        >
+          <div className="exec-kpi-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <span>Contacted</span>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: kpiDrill === 'contacted' ? '#C2410C' : '#94A3B8' }}>
+              {kpiDrill === 'contacted' ? 'Viewing ▾' : 'Details ↗'}
+            </span>
+          </div>
           <div className="exec-kpi-val num">{kpiStats.contactedCount}</div>
           <div className="exec-kpi-sub">{pctText(kpiStats.contactedCount, rows.length)} of total leads</div>
-        </div>
+        </button>
 
-        <div className="exec-card exec-kpi hero">
-          <div className="exec-kpi-label">Demo Scheduled</div>
+        <button
+          type="button"
+          className="exec-card exec-kpi hero"
+          onClick={() => setKpiDrill(prev => (prev === 'demoScheduled' ? '' : 'demoScheduled'))}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            background: kpiDrill === 'demoScheduled' ? '#FFF7ED' : undefined,
+            borderColor: kpiDrill === 'demoScheduled' ? '#FF6B00' : undefined
+          }}
+          title="Click to view who scheduled demos"
+        >
+          <div className="exec-kpi-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <span>Demo Scheduled</span>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: kpiDrill === 'demoScheduled' ? '#C2410C' : '#94A3B8' }}>
+              {kpiDrill === 'demoScheduled' ? 'Viewing ▾' : 'Details ↗'}
+            </span>
+          </div>
           <div className="exec-kpi-val num">{kpiStats.demoScheduledCount}</div>
           <div className="exec-kpi-sub">{kpiStats.demoUpcomingCount} upcoming / active</div>
-        </div>
+        </button>
 
-        <div className="exec-card exec-kpi hero">
-          <div className="exec-kpi-label">Demo Done</div>
+        <button
+          type="button"
+          className="exec-card exec-kpi hero"
+          onClick={() => setKpiDrill(prev => (prev === 'demoDone' ? '' : 'demoDone'))}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            background: kpiDrill === 'demoDone' ? '#FFF7ED' : undefined,
+            borderColor: kpiDrill === 'demoDone' ? '#FF6B00' : undefined
+          }}
+          title="Click to view who completed demos"
+        >
+          <div className="exec-kpi-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <span>Demo Done</span>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: kpiDrill === 'demoDone' ? '#C2410C' : '#94A3B8' }}>
+              {kpiDrill === 'demoDone' ? 'Viewing ▾' : 'Details ↗'}
+            </span>
+          </div>
           <div className="exec-kpi-val num">{kpiStats.demoDoneCount}</div>
           <div className="exec-kpi-sub">{pctText(kpiStats.demoDoneCount, kpiStats.demoScheduledCount)} of scheduled</div>
-        </div>
+        </button>
 
-        <div className="exec-card exec-kpi hero">
-          <div className="exec-kpi-label">Qualified (MQL)</div>
+        <button
+          type="button"
+          className="exec-card exec-kpi hero"
+          onClick={() => setKpiDrill(prev => (prev === 'mql' ? '' : 'mql'))}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            background: kpiDrill === 'mql' ? '#FFF7ED' : undefined,
+            borderColor: kpiDrill === 'mql' ? '#FF6B00' : undefined
+          }}
+          title="Click to view who qualified these MQLs"
+        >
+          <div className="exec-kpi-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <span>Qualified (MQL)</span>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: kpiDrill === 'mql' ? '#C2410C' : '#94A3B8' }}>
+              {kpiDrill === 'mql' ? 'Viewing ▾' : 'Details ↗'}
+            </span>
+          </div>
           <div className="exec-kpi-val num">{kpiStats.mqlCount}</div>
           <div className="exec-kpi-sub">{pctText(kpiStats.mqlCount, rows.length)} of total leads</div>
-        </div>
+        </button>
       </section>
+
+      {kpiDrill && (
+        <KpiBreakdownCard
+          key={kpiDrill}
+          kpiKey={kpiDrill}
+          deals={rows.filter(d =>
+            kpiDrill === 'contacted'
+              ? d.contacted
+              : kpiDrill === 'demoScheduled'
+              ? d.demoScheduled
+              : kpiDrill === 'demoDone'
+              ? d.demoDone
+              : d.mql
+          )}
+          onClose={() => setKpiDrill('')}
+        />
+      )}
 
       {/* Row 1: Member-wise Stacked Columns + Solution Donut + Lead Source Pie */}
       <section className="exec-g3">
