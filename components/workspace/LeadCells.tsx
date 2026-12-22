@@ -44,6 +44,45 @@ export function WebsiteIcon({ size = 15 }: { size?: number }) {
   );
 }
 
+export function OutlookIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
+      <rect x="2" y="4" width="20" height="16" rx="3" fill="#0078D4" />
+      <path d="M3.5 6.5 12 13l8.5-6.5" fill="none" stroke="#FFFFFF" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function OutlookEmailCell({ email }: { email?: string | null }) {
+  const clean = (email || '').trim();
+  if (!clean) return <>—</>;
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, maxWidth: '100%' }}>
+      <span>{clean}</span>
+      <a
+        href={`mailto:${encodeURIComponent(clean)}`}
+        onClick={e => e.stopPropagation()}
+        title={`Compose email to ${clean} in Outlook`}
+        aria-label={`Compose email to ${clean} in Outlook`}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: 24,
+          height: 22,
+          borderRadius: 6,
+          background: '#EFF6FF',
+          border: '1px solid #BFDBFE',
+          textDecoration: 'none',
+          flexShrink: 0
+        }}
+      >
+        <OutlookIcon size={14} />
+      </a>
+    </span>
+  );
+}
+
 export function LeadProfileIcons({ l, hideEmpty = false }: { l: Lead; hideEmpty?: boolean }) {
   const linkedin = sanitizeExternalUrl(l.linkedin_url);
   const website = sanitizeExternalUrl(l.website_url);

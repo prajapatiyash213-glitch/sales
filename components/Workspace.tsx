@@ -8,7 +8,7 @@ import type { Lead, Profile } from '@/lib/types';
 import LeadEditor from './LeadEditor';
 import ImportModal from './ImportModal';
 import { useToast } from './Toast';
-import { FollowUp, LeadProfileIcons, StagePill, StatusPill, statusClass } from './workspace/LeadCells';
+import { FollowUp, LeadProfileIcons, OutlookEmailCell, StagePill, StatusPill, statusClass } from './workspace/LeadCells';
 
 interface Props {
   leads: Lead[];
@@ -650,7 +650,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                     <td>{l.designation ? <span className="role-tag" style={{ background: '#F1F5F9', color: '#334155', fontSize: 11, padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>{l.designation}</span> : '—'}</td>
                     <td>{l.mobile_phone && isValidContactNo(l.mobile_phone) ? <a href={`tel:${l.mobile_phone}`} onClick={e => e.stopPropagation()} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>{l.mobile_phone}</a> : '—'}</td>
                     <td>{l.corporate_phone && isValidContactNo(l.corporate_phone) ? <a href={`tel:${l.corporate_phone}`} onClick={e => e.stopPropagation()} style={{ color: '#0F766E', textDecoration: 'none', fontWeight: 600 }}>{l.corporate_phone}</a> : '—'}</td>
-                    <td>{l.email}</td>
+                    <td><OutlookEmailCell email={l.email} /></td>
                     <td><strong>{displayCompany(l)}</strong></td>
                     <td><LeadProfileIcons l={l} /></td>
                     <td><strong>{l.brand}</strong></td>
@@ -812,7 +812,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                         />
                       </span>
                     )}
-                    <div><h3>{displayCompany(l)}</h3><div className="em">{l.email} ({l.brand})</div></div>
+                    <div><h3>{displayCompany(l)}</h3><div className="em"><OutlookEmailCell email={l.email} /> ({l.brand})</div></div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <StatusPill status={l.lead_status} />
@@ -929,7 +929,7 @@ export default function Workspace({ leads, loading, error, reload, me, people, i
                 {[l.first_name, l.last_name].filter(Boolean).join(' ') ? (
                   <span style={{ fontWeight: 700, color: '#0F172A' }}>{[l.first_name, l.last_name].filter(Boolean).join(' ')} · </span>
                 ) : null}
-                {l.email}
+                <OutlookEmailCell email={l.email} />
               </div>
               <div className="gc-body">
                 {l.designation && <div className="gc-row"><span className="gc-label">Role:</span> <span>{l.designation}</span></div>}

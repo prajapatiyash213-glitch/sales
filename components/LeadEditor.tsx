@@ -6,7 +6,7 @@ import { describeActivity, fmtDateTime, formatMemberName, normalizeStageValue, n
 import type { Activity, ExtraFollowup, Lead, Profile } from '@/lib/types';
 import { encodeLeadComments, decodeLeadComments, parseFlexibleDate, sanitizeAndExtractEmail, sanitizeExternalUrl, isValidContactNo, normalizePhoneForDedupe } from '@/lib/metaHelper';
 import { stripOptionalLeadColumns } from '@/lib/leadsRepo';
-import { LinkedInIcon, WebsiteIcon } from './workspace/LeadCells';
+import { LinkedInIcon, OutlookIcon, WebsiteIcon } from './workspace/LeadCells';
 
 type Form = {
   first_name: string; last_name: string; designation: string; mobile_phone: string; corporate_phone: string;
@@ -470,7 +470,27 @@ export default function LeadEditor({ open, lead, me, people, isAdmin, isManager 
                 <input type="tel" value={f.corporate_phone} onChange={e => set('corporate_phone', e.target.value)} placeholder="e.g. +1 555-019-2834" />
               </label>
             </div>
-            <label className="f">Email
+            <label className="f">
+              <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span>Email</span>
+                {EMAIL_RE.test(f.email.trim()) && (
+                  <a
+                    href={`mailto:${encodeURIComponent(f.email.trim())}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: '#0078D4',
+                      textDecoration: 'none'
+                    }}
+                  >
+                    <OutlookIcon size={13} />
+                    <span>Open in Outlook ↗</span>
+                  </a>
+                )}
+              </span>
               <input ref={emailRef} type="email" value={f.email} onChange={e => set('email', e.target.value)} placeholder="name@company.com" />
               {errors.email && <span className="err">{errors.email}</span>}
             </label>
